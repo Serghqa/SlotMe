@@ -1,8 +1,7 @@
 from django.apps import apps
-from django.core.cache import cache
 from django.utils import timezone
 from datetime import datetime, date, timedelta
-from apps.core.choices import StatusChoices
+from .choices import StatusChoices
 
 
 Appointment = apps.get_model('appointments', 'Appointment')
@@ -12,7 +11,6 @@ ScheduleException = apps.get_model('masters', 'ScheduleException')
 Service = apps.get_model('services', 'Service')
 
 SLOT_STEP = 30
-TIMEOUT = 60
 
 
 def get_available_slots(master: Master, date: date, service: Service):
@@ -20,16 +18,10 @@ def get_available_slots(master: Master, date: date, service: Service):
     Возвращает список объектов datetime.time — доступное время начала услуги
     для конкретного мастера на конкретную дату.
     """
-    cache_key = f"slots_{master.pk}_{date}_{service.pk}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
-
     # 1. Проверяем исключения на дату (отпуск, особый день)
     exception = ScheduleException.objects.filter(master=master, date=date).first()
     if exception:
         if not exception.is_working:
-            cache.set(cache_key, [], TIMEOUT)
             return []
         start_time = exception.start_time
         end_time = exception.end_time
@@ -41,10 +33,12 @@ def get_available_slots(master: Master, date: date, service: Service):
             is_working=True
         ).first()
         if not schedule:
-            cache.set(cache_key, [], TIMEOUT)
             return []
         start_time = schedule.start_time
         end_time = schedule.end_time
+
+    if not start_time or not end_time:
+        return []
 
     # 3. Получаем занятые интервалы
     busy_queryset = Appointment.objects.filter(
@@ -80,7 +74,6 @@ def get_available_slots(master: Master, date: date, service: Service):
             slots.append(current.time())
         current += step
 
-    cache.set(cache_key, slots, TIMEOUT)
     return slots
 
 
@@ -90,10 +83,3 @@ def _is_overlapping(start_local: datetime, end_local: datetime, busy_slots):
         if start_local < end_local_busy and end_local > start_local_busy:
             return True
     return False
-
-
-def invalidate_slots_cache(master, date):
-    """Сбрасывает кэш слотов мастера на конкретную дату."""
-    for service in master.services.all():
-        cache_key = f"slots_{master.id}_{date}_{service.id}"
-        cache.delete(cache_key)

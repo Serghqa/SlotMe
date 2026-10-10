@@ -1,8 +1,7 @@
 from django.db import models
 from django.conf import settings
-from django.core.validators import MinValueValidator, MaxValueValidator
 from apps.core.choices import WeekdaysChoices
-from .utils import WorkingHoursMixin
+from .utils import WorkingHoursMixin, ActiveAppointmentsCheckMixin
 
 
 class MasterManager(models.Manager):
@@ -79,7 +78,7 @@ class WorkSchedule(WorkingHoursMixin, models.Model):
         return f"{self.master.user.display_name} — {self.get_day_of_week_display()}: {self.start_time:%H:%M}–{self.end_time:%H:%M}"
 
 
-class ScheduleException(WorkingHoursMixin, models.Model):
+class ScheduleException(WorkingHoursMixin, ActiveAppointmentsCheckMixin, models.Model):
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,
@@ -110,6 +109,7 @@ class ScheduleException(WorkingHoursMixin, models.Model):
     def clean(self):
         super().clean()
         self.clean_working_hours()
+        self.validate_no_active_appointments()
 
     def __str__(self):
         if self.is_working:

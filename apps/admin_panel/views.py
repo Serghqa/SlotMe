@@ -9,7 +9,6 @@ from django.urls import reverse
 from django.utils import timezone
 from datetime import datetime
 from apps.core.choices import StatusChoices, WeekdaysChoices
-from apps.core.services import invalidate_slots_cache
 from apps.core.utils import get_paginated_page, get_next_url
 
 
@@ -180,7 +179,6 @@ def cancel_appointment_view(request, appointment_id):
             messages.error(request, 'Ошибка базы данных. Попробуйте позже.')
             return redirect(to_appointments_url)
 
-        invalidate_slots_cache(appointment.master, appointment.start_datetime.date())
         messages.success(
             request,
             f"Запись к мастеру {appointment.master.user.display_name} на "

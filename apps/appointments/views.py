@@ -8,7 +8,6 @@ from django.urls import reverse
 from django.utils import timezone
 from datetime import datetime, timedelta
 from apps.core.decorators import master_required
-from apps.core.services import invalidate_slots_cache
 from apps.core.utils import get_paginated_page, get_url_with_params, get_next_url
 from apps.core.choices import StatusChoices
 from .models import Appointment
@@ -98,9 +97,6 @@ def book_appointment_view(request, master_id):
     except DatabaseError:
         error_message = 'Ошибка базы данных. Попробуйте позже.'
 
-    # Сбрасываем кэш слотов
-    invalidate_slots_cache(master, start_datetime.date())
-
     if not created:
         messages.error(request, error_message or 'Это время только что заняли. Попробуйте другое.')
         return redirect(redirect_url)
@@ -173,9 +169,6 @@ def client_cancel_appointment_view(request, appointment_id):
         appointment.cancel_reason = reason[:500]
         appointment.cancelled_at = timezone.now()
         appointment.save()
-
-        # Инвалидация кэша
-        invalidate_slots_cache(appointment.master, appointment.start_datetime.date())
 
         messages.success(
             request,

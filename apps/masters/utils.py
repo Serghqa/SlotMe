@@ -41,6 +41,36 @@ class WorkingHoursMixin:
         super().save(*args, **kwargs)
 
 
+class ActiveAppointmentsCheckMixin:
+    """
+    Запрещает создавать выходной, если на дату есть активные записи.
+    Проверка выполняется только при создании.
+    """
+
+    def validate_no_active_appointments(self):
+        """Проверяет отсутствие активных записей на дату."""
+        if self.is_working:
+            return
+        if not self.master_id or not self.date:
+            return
+        if self.pk:
+            return
+
+        from apps.core.choices import StatusChoices
+        Appointment = apps.get_model('appointments', 'Appointment')
+
+        appointment_count = Appointment.objects.filter(
+            master=self.master,
+            start_datetime__date=self.date,
+            status=StatusChoices.BOOKED
+        ).count()
+        if appointment_count:
+            raise ValidationError({
+                'is_working': f"На {self.date:%d.%m.%Y} есть {appointment_count} "
+                              f"активных записей. Сначала отмените их."
+            })
+
+
 class ScheduleInlineMixin:
     """Миксин для оптимизации запросов в админке при работе с расписанием мастера"""
 
