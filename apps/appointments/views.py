@@ -14,6 +14,7 @@ from .models import Appointment
 
 
 Master = apps.get_model('masters', 'Master')
+ScheduleException = apps.get_model('masters', 'ScheduleException')
 
 
 @login_required
@@ -67,7 +68,7 @@ def book_appointment_view(request, master_id):
         messages.error(request, 'Нельзя записаться на прошедшее время.')
         return redirect(redirect_url)
 
-    # Проверка: слот свободен (без кэша — прямой запрос)
+    # Проверка: слот свободен
     end_datetime = start_datetime + service.duration
 
     created = False
@@ -75,22 +76,29 @@ def book_appointment_view(request, master_id):
     try:
         with transaction.atomic():
             Master.objects.select_for_update().get(pk=master.pk)
-            overlapping = Appointment.objects.filter(
+            schedule_exception = ScheduleException.objects.filter(
                 master=master,
-                start_datetime__lt=end_datetime,
-                end_datetime__gt=start_datetime,
-                status=StatusChoices.BOOKED
-            ).exists()
-
-            if not overlapping:
-                # Создаём запись
-                Appointment.objects.create(
-                    client=request.user,
+                date=start_datetime.date()
+            ).first()
+            if schedule_exception and not schedule_exception.is_working:
+                error_message = 'Мастер не работает в этот день.'
+            else:
+                overlapping = Appointment.objects.filter(
                     master=master,
-                    service=service,
-                    start_datetime=start_datetime,
-                )
-                created = True
+                    start_datetime__lt=end_datetime,
+                    end_datetime__gt=start_datetime,
+                    status=StatusChoices.BOOKED
+                ).exists()
+
+                if not overlapping:
+                    # Создаём запись
+                    Appointment.objects.create(
+                        client=request.user,
+                        master=master,
+                        service=service,
+                        start_datetime=start_datetime,
+                    )
+                    created = True
     except IntegrityError:
         error_message = 'Это время только что заняли. Попробуйте другое.'
 
