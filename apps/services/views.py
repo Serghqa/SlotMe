@@ -13,7 +13,10 @@ def service_list_view(request):
     """
     Страница со списком услуг.
     """
-    services_queryset = Service.objects.filter(is_active=True).order_by('name')
+    services_queryset = Service.objects.filter(
+        is_active=True,
+        masters__is_active=True
+    ).distinct().order_by('name')
     page = request.GET.get('page', 1)
     services_page = get_paginated_page(services_queryset, page, 5)
 

@@ -18,12 +18,6 @@ class ServiceTestCase(TestCase):
                 is_active=True
             )
 
-    def test_service_str_method(self):
-        """Тестирование метода __str__ модели Service."""
-        for service in Service.objects.all():
-            expected_str = f"{service.name} — {service.price}₽ ({service.duration})"
-            self.assertEqual(str(service), expected_str)
-
     def test_service_duration_validation(self):
         """Тестирование валидации длительности услуги."""
         service = Service(

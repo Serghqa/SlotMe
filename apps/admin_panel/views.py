@@ -8,7 +8,7 @@ from django.views.decorators.http import require_POST
 from django.urls import reverse
 from django.utils import timezone
 from datetime import datetime
-from apps.core.choices import StatusChoices
+from apps.core.choices import StatusChoices, WeekdaysChoices
 from apps.core.services import invalidate_slots_cache
 from apps.core.utils import get_paginated_page, get_next_url
 
@@ -72,22 +72,23 @@ def update_appointment_status_view(request, appointment_id):
     to_appointments_url = get_next_url(request, reverse('admin_panel:appointment_list'))
 
     if not appointment.can_be_closed:
-        if not appointment.is_past:
-            messages.error(request, 'Статус будущей записи менять запрещено.')
+        if appointment.is_cancelled:
+            messages.error(request, 'Запись отменена, изменить статус нельзя.')
         else:
-            messages.error(request, 'Запись нельзя изменить.')
+            messages.error(request, 'Статус будущей записи менять запрещено.')
+
         return redirect(to_appointments_url)
 
     new_status = request.POST.get('status')
     if new_status not in appointment.allowed_status_transitions:
-        messages.error(request, f"Нельзя изменить статус на {new_status}.")
+        messages.error(request, 'Нельзя изменить статус на этот.')
         return redirect(to_appointments_url)
 
     appointment.status = new_status
     try:
         appointment.save()
     except IntegrityError:
-        messages.error(request, f"Не удалось обновить статус записи #{appointment.id}. Попробуйте ещё раз."  )
+        messages.error(request, f"Не удалось обновить статус записи #{appointment.id}. Попробуйте ещё раз.")
         return redirect(to_appointments_url)
     except DatabaseError:
         messages.error(request, 'Ошибка базы данных. Попробуйте позже.')
@@ -96,7 +97,7 @@ def update_appointment_status_view(request, appointment_id):
     if appointment.is_completed:
         messages.success(request, f"Запись #{appointment.id} отмечена как завершённая.")
     elif appointment.is_no_show:
-        messages.warning(request, f"Запись {appointment.id} отмечена как неявка.")
+        messages.warning(request, f"Запись #{appointment.id} отмечена как неявка.")
 
     return redirect(to_appointments_url)
 
@@ -104,7 +105,7 @@ def update_appointment_status_view(request, appointment_id):
 @admin_required
 def appointment_list_view(request):
     date_str = request.GET.get('date')
-    master_id = request.GET.get('master')
+    master_id = request.GET.get('master_id')
     status = request.GET.get('status')
 
     valid_stutuses = [s[0] for s in StatusChoices.choices]
@@ -140,7 +141,7 @@ def appointment_list_view(request):
         'appointments': appointments_page,
         'masters': masters,
         'selected_date': date_str or '',
-        'selected_master': master_id or '',
+        'selected_master_id': master_id or '',
         'selected_status': status or '',
         'status_choices': StatusChoices.choices,
         'now': now,
@@ -194,3 +195,36 @@ def cancel_appointment_view(request, appointment_id):
             'to_appointments_url': to_appointments_url
         }
         return render(request, 'appointments/cancel_confirm.html', context)
+
+
+@admin_required
+def master_schedule_view(request, master_id):
+    """
+    Страница с расписанием мастера для администратора.
+    """
+    master = get_object_or_404(
+        Master,
+        id=master_id,
+        is_active=True
+    )
+    schedule_by_day = {s.day_of_week: s for s in master.schedule.all()}
+    schedules = []
+    for day_code, day_label in WeekdaysChoices.choices:
+        schedules.append({
+            'day_label': day_label,
+            'schedule': schedule_by_day.get(day_code)
+        })
+
+    exceptions_queryset = master.exceptions.order_by('-date')
+    page = request.GET.get('page', 1)
+    exceptions_page = get_paginated_page(exceptions_queryset, page, 3)
+
+    to_masters_url = get_next_url(request, reverse('admin_panel:master_list'))
+
+    context = {
+        'master': master,
+        'schedules': schedules,
+        'exceptions': exceptions_page,
+        'to_masters_url': to_masters_url,
+    }
+    return render(request, 'admin_panel/master_schedule.html', context)

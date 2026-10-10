@@ -13,11 +13,11 @@
         <input type="date" name="date" id="date" class="form-control" value="{{ selected_date|default:'' }}">
     </div>
     <div class="col-sm-6 col-md-3">
-        <label for="master" class="form-label small fw-bold">Мастер</label>
-        <select name="master" id="master" class="form-select">
+        <label for="master_id" class="form-label small fw-bold">Мастер</label>
+        <select name="master_id" id="master_id" class="form-select">
             <option value="">Все мастера</option>
             {% for master in masters %}
-                <option value="{{ master.id }}" {% if selected_master == master.id|stringformat:"s" %}selected{% endif %}>
+                <option value="{{ master.id }}" {% if selected_master_id == master.id|stringformat:"s" %}selected{% endif %}>
                     {{ master.user.display_name }}
                 </option>
             {% endfor %}
@@ -81,7 +81,7 @@
                             {% endif %}
                         </td>
                         <td>
-                            <div class="dropdown">
+                            <div class="dropdown position-static">
                                 <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
                                         type="button"
                                         data-bs-toggle="dropdown"
@@ -94,7 +94,7 @@
                                         {% if not appointment.is_completed %}
                                             <li>
                                                 <button type="button"
-                                                        class="dropdown-item text-success admin-action-btn"
+                                                        class="dropdown-item text-success"
                                                         data-bs-toggle="modal"
                                                         data-bs-target="#adminActionModal"
                                                         data-action-url="{% url 'admin_panel:appointment_update_status' appointment.id %}?next={{ request.get_full_path|urlencode }}"
@@ -109,7 +109,7 @@
                                         {% if not appointment.is_no_show %}
                                             <li>
                                                 <button type="button"
-                                                        class="dropdown-item text-warning admin-action-btn"
+                                                        class="dropdown-item text-warning"
                                                         data-bs-toggle="modal"
                                                         data-bs-target="#adminActionModal"
                                                         data-action-url="{% url 'admin_panel:appointment_update_status' appointment.id %}?next={{ request.get_full_path|urlencode }}"
