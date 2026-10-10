@@ -1,6 +1,7 @@
 from django.apps import apps
 from django.utils import timezone
 from datetime import datetime, date, timedelta
+from typing import List, Tuple
 from .choices import StatusChoices
 
 
@@ -13,13 +14,13 @@ Service = apps.get_model('services', 'Service')
 SLOT_STEP = 30
 
 
-def get_available_slots(master: Master, date: date, service: Service):
+def get_available_slots(master: Master, target_date: date, service: Service):
     """
     Возвращает список объектов datetime.time — доступное время начала услуги
     для конкретного мастера на конкретную дату.
     """
     # 1. Проверяем исключения на дату (отпуск, особый день)
-    exception = ScheduleException.objects.filter(master=master, date=date).first()
+    exception = ScheduleException.objects.filter(master=master, date=target_date).first()
     if exception:
         if not exception.is_working:
             return []
@@ -29,7 +30,7 @@ def get_available_slots(master: Master, date: date, service: Service):
         # 2. Обычное расписание по дню недели
         schedule = WorkSchedule.objects.filter(
             master=master,
-            day_of_week=date.weekday(),
+            day_of_week=target_date.weekday(),
             is_working=True
         ).first()
         if not schedule:
@@ -43,7 +44,7 @@ def get_available_slots(master: Master, date: date, service: Service):
     # 3. Получаем занятые интервалы
     busy_queryset = Appointment.objects.filter(
         master=master,
-        start_datetime__date=date,
+        start_datetime__date=target_date,
         status=StatusChoices.BOOKED,
         end_datetime__isnull=False,
     ).values_list('start_datetime', 'end_datetime')
@@ -55,14 +56,16 @@ def get_available_slots(master: Master, date: date, service: Service):
 
     # 4. Генерируем свободные слоты с шагом 30 минут
     slots = []
-    start_local_datetime = timezone.make_aware(datetime.combine(date, start_time))
-    end_local_datetime = timezone.make_aware(datetime.combine(date, end_time))
+    start_local_datetime = timezone.make_aware(datetime.combine(target_date, start_time))
+    end_local_datetime = timezone.make_aware(datetime.combine(target_date, end_time))
     now_local_datetime = timezone.localtime()
-    if date == now_local_datetime.date():
-        if start_local_datetime < now_local_datetime:
-            minutes_to_add = SLOT_STEP - (now_local_datetime.minute % SLOT_STEP)
-            start_local_datetime = now_local_datetime + timedelta(minutes=minutes_to_add) - \
-                timedelta(seconds=now_local_datetime.second, microseconds=now_local_datetime.microsecond)
+    if target_date == now_local_datetime.date() and start_local_datetime < now_local_datetime:
+        delta = SLOT_STEP - (now_local_datetime.minute % SLOT_STEP) % SLOT_STEP
+        if delta == 0 and (now_local_datetime.second > 0 or now_local_datetime.microsecond > 0):
+            delta = SLOT_STEP
+        start_local_datetime = (
+            now_local_datetime + timedelta(minutes=delta)
+        ).replace(second=0, microsecond=0)
 
     duration = service.duration  # timedelta из DurationField
     current = start_local_datetime
@@ -77,7 +80,10 @@ def get_available_slots(master: Master, date: date, service: Service):
     return slots
 
 
-def _is_overlapping(start_local: datetime, end_local: datetime, busy_slots):
+def _is_overlapping(
+        start_local: datetime,
+        end_local: datetime,
+        busy_slots: List[Tuple[datetime, datetime]]) -> bool:
     """Проверяет, пересекается ли интервал с занятыми слотами."""
     for start_local_busy, end_local_busy in busy_slots:
         if start_local < end_local_busy and end_local > start_local_busy:
