@@ -17,7 +17,7 @@
                     <strong>Мастер:</strong> {{ appointment.master.user.display_name }}<br>
                     <strong>Дата:</strong> {{ appointment.start_datetime|date:"d.m.Y" }}<br>
                     <strong>Время:</strong> {{ appointment.start_datetime|date:"H:i" }}<br>
-                    <strong>Стоимость:</strong> <span class="text-primary fw-bold">{{ appointment.service.price|floatformat:0 }} ₽</span>
+                    <strong>Стоимость:</strong> <span class="text-primary fw-bold">{{ appointment.service.price_display }}</span>
                 </p>
             </div>
         </div>

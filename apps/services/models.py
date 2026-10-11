@@ -1,10 +1,10 @@
 from django.db import models
 from django.core.validators import MinValueValidator
 from datetime import timedelta
-from .utils import ServiceValidationMixin
+from typing import Tuple
 
 
-class Service(ServiceValidationMixin, models.Model):
+class Service(models.Model):
     name = models.CharField(max_length=100, verbose_name='Название')
     description = models.TextField(blank=True, verbose_name='Описание')
     price = models.DecimalField(
@@ -15,7 +15,8 @@ class Service(ServiceValidationMixin, models.Model):
     )
     duration = models.DurationField(
         verbose_name='Длительность',
-        help_text='Пример: 1:30:00 — полтора часа'
+        help_text='Пример: 1:30:00 — полтора часа',
+        validators=[MinValueValidator(timedelta(minutes=1))]
     )
     is_active = models.BooleanField(default=True, verbose_name='Активна')
 
@@ -25,7 +26,7 @@ class Service(ServiceValidationMixin, models.Model):
         ordering = ['name']
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(duration__gt=timedelta(0)),
+                condition=models.Q(duration__gt=timedelta(minutes=0)),
                 name='duration_positive',
                 violation_error_message='Длительность должна быть положительной',
             ),
@@ -36,19 +37,22 @@ class Service(ServiceValidationMixin, models.Model):
             ),
         ]
 
+    def get_hours_and_minutes(self) -> Tuple[int, int]:
+        total_seconds = int(self.duration.total_seconds())
+        hours = total_seconds // 3600
+        minutes = (total_seconds % 3600) // 60
+        return hours, minutes
+
     @property
     def duration_display(self):
-        total = int(self.duration.total_seconds())
-        h, m = divmod(total // 60, 60)
-        if h and m:
-            return f'{h} ч {m} мин'
-        if h:
-            return f'{h} ч'
-        return f'{m} мин'
+        hours, minutes = self.get_hours_and_minutes()
+        return f"{hours:02d} ч. {minutes:02d} мин."
+
+    @property
+    def price_display(self):
+        if self.price % 1 == 0:
+            return f"{int(self.price)} ₽"
+        return f"{self.price} ₽"
 
     def __str__(self):
-        return f"{self.name} — {self.price:.0f} ₽ ({self.duration_display})"
-
-    def clean(self):
-        super().clean()
-        self.clean_service()
+        return f"{self.name} {self.duration_display} {self.price_display}"

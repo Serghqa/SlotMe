@@ -68,7 +68,7 @@
                         <td>{{ appointment.client.display_name }}</td>
                         <td>{{ appointment.master.user.display_name }}</td>
                         <td>{{ appointment.service.name }}</td>
-                        <td class="fw-bold text-primary">{{ appointment.service.price|floatformat:0 }} ₽</td>
+                        <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
                         <td>
                             {% if appointment.is_booked %}
                                 <span class="badge bg-primary">Забронирована</span>

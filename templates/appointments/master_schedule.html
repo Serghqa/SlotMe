@@ -49,7 +49,7 @@
                         <td class="text-nowrap">{{ appointment.start_datetime|date:"H:i" }} — {{ appointment.end_datetime|date:"H:i" }}</td>
                         <td class="text-nowrap">{{ appointment.client.phone.as_national|default:"—" }}</td>
                         <td>{{ appointment.service.name }}</td>
-                        <td>{{ appointment.service.price|floatformat:0 }} ₽</td>
+                        <td>{{ appointment.service.price_display }}</td>
                         <td>
                             {% if appointment.is_booked %}
                                 <span class="badge bg-primary">Забронирована</span>
