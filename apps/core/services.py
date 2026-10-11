@@ -1,6 +1,6 @@
 from django.apps import apps
 from django.utils import timezone
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, time
 from typing import List, Tuple
 from .choices import StatusChoices
 
@@ -14,7 +14,7 @@ Service = apps.get_model('services', 'Service')
 SLOT_STEP = 30
 
 
-def get_available_slots(master: Master, target_date: date, service: Service):
+def get_available_slots(master: Master, target_date: date, service: Service) -> List[time]:
     """
     Возвращает список объектов datetime.time — доступное время начала услуги
     для конкретного мастера на конкретную дату.

@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from datetime import datetime, timedelta
 from apps.core.decorators import master_required
+from apps.core.services import get_available_slots
 from apps.core.utils import get_paginated_page, get_url_with_params, get_next_url
 from apps.core.choices import StatusChoices
 from .models import Appointment
@@ -76,12 +77,9 @@ def book_appointment_view(request, master_id):
     try:
         with transaction.atomic():
             Master.objects.select_for_update().get(pk=master.pk)
-            schedule_exception = ScheduleException.objects.filter(
-                master=master,
-                date=start_datetime.date()
-            ).first()
-            if schedule_exception and not schedule_exception.is_working:
-                error_message = 'Мастер не работает в этот день.'
+            available = get_available_slots(master, start_datetime.date(), service)
+            if start_datetime.time() not in available:
+                error_message = 'Это время недоступно для записи.'
             else:
                 overlapping = Appointment.objects.filter(
                     master=master,
