@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}{{ master.user.display_name }} — SlotMe{% endblock title %}
+{% block title %}{{ master.user.name_display }} — SlotMe{% endblock title %}
 
 {% block content %}
 <div class="row">
     <div class="col-md-4">
         <div class="master-card-img-wrapper rounded mb-3">
             {% if master.photo %}
-                <img src="{{ master.photo.url }}" class="master-card-img" alt="{{ master.user.display_name }}">
+                <img src="{{ master.photo.url }}" class="master-card-img" alt="{{ master.user.name_display }}">
             {% else %}
-                <img src="{% static 'img/no-photo.png' %}" class="master-card-img master-card-img-placeholder" alt="{{ master.user.display_name }}">
+                <img src="{% static 'img/no-photo.png' %}" class="master-card-img master-card-img-placeholder" alt="{{ master.user.name_display }}">
             {% endif %}
         </div>
     </div>
     <div class="col-md-8">
-        <h2>{{ master.user.display_name }}</h2>
+        <h2>{{ master.user.name_display }}</h2>
         {% if master.bio %}
             <p class="text-muted">{{ master.bio }}</p>
         {% endif %}
@@ -60,7 +60,7 @@
                                 class="btn btn-outline-primary px-3 py-2"
                                 data-bs-toggle="modal"
                                 data-bs-target="#bookingActionModal"
-                                data-text="Вы будете записаны на услугу {{ selected_service.name }} к мастеру {{ master.user.display_name }} на {{ selected_date|date:'d.m.Y' }} в {{ slot|time:'H:i' }}"
+                                data-text="Вы будете записаны на услугу {{ selected_service.name }} к мастеру {{ master.user.name_display }} на {{ selected_date|date:'d.m.Y' }} в {{ slot|time:'H:i' }}"
                                 data-slot-time="{{ slot|time:'H:i' }}">
                                 {{ slot|time:'H:i' }}
                             </button>

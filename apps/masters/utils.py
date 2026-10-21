@@ -1,51 +1,112 @@
 from django.apps import apps
+from django.contrib import admin
 from django.core.exceptions import ValidationError
+from django.utils import timezone
+from django.utils.html import format_html
+from django.utils.http import urlencode
+from django.urls import reverse
+from apps.core.utils import add_error
 
 
-class FilterActiveMasterMixin:
-    """
-    Миксин для администраторских классов, который фильтрует
-    queryset ForeignKey 'master' на активных мастеров.
-    Предполагается, что модель имеет поле 'master', связанное с Master.
-    """
+# Миксины адмики
+class ScheduleAdminMixin:
+    """Миксин администраторских классов расписания мастера."""
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        """Показывает в выпадающем списке только АКТИВНЫХ мастеров."""
-        if db_field.name == "master":
+        """Показывает в выпадающем списке только активных мастеров."""
+        if db_field.name == 'master':
             Master = apps.get_model('masters', 'Master')
 
             kwargs['queryset'] = Master.objects.filter(is_active=True).select_related('user')
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
+    def get_readonly_fields(self, request, obj=None):
+        """При редактировании связанная модель только для чтения."""
+        if obj and self.readonly_fields:
+            return self.readonly_fields
+        return ()
 
-class WorkingHoursMixin:
-    """Миксин для моделей с рабочими часами"""
+class WorkScheduleInlineAdminMixin:
+    """Миксин инлайн класса WorkScheduleInline."""
+    def get_queryset(self, request):
+        return super().get_queryset(request)\
+            .select_related('master__user')
 
+
+class MasterAdminMixin:
+    """Миксин администраторского класса мастера."""
+    def get_readonly_fields(self, request, obj=None):
+        if not obj:
+            return ('exceptions_link',)
+
+        return ('user', 'exceptions_link')
+
+    @admin.display(description='Исключения в расписании')
+    def exceptions_link(self, obj):
+        if not obj.pk:
+            return '-'
+
+        ScheduleException = apps.get_model('masters', 'ScheduleException')
+
+        base_url = reverse(
+            f"admin:{ScheduleException._meta.app_label}_"
+            f"{ScheduleException._meta.model_name}_changelist"
+        )
+        url = f"{base_url}?{urlencode({'q': obj.user.email})}"
+
+        return format_html("<a href='{}'>Показать исключения ({})</a>", url, obj.exceptions.count())
+
+    @admin.display(description='Мастер', ordering='user__first_name')
+    def master_name(self, obj):
+        return obj.user.name_display
+
+    @admin.display(description='Электронная почта', ordering='user__email')
+    def master_email(self, obj):
+        return obj.user.email
+
+    @admin.display(description='Номер телефона', ordering='user__phone')
+    def master_phone(self, obj):
+        return obj.user.phone
+
+    @admin.display(description='Статус пользователя', boolean=True, ordering='user__is_active')
+    def user_is_active(self, obj):
+        return obj.user.is_active
+
+
+# Валидация моделей
+class ScheduleValidationMixin:
+    """Миксин для валидации моделей с рабочими часами."""
     def clean_working_hours(self):
-        """Валидация и очистка рабочих часов"""
+        """Валидация и очистка рабочих часов."""
         if self.is_working:
+
             errors = {}
+
             if not self.start_time:
-                errors['start_time'] = 'Укажите время начала работы для рабочего дня.'
+                add_error(errors, 'start_time', 'Укажите время начала работы для рабочего дня.')
+
             if not self.end_time:
-                errors['end_time'] = 'Укажите время окончания работы для рабочего дня.'
+                add_error(errors, 'end_time', 'Укажите время окончания работы для рабочего дня.')
+
             if self.start_time and self.end_time and self.start_time >= self.end_time:
-                errors['end_time'] = 'Время окончания работы должно быть позже времени начала.'
+                add_error(errors, 'end_time', 'Время окончания работы должно быть позже времени начала.')
+
             if errors:
                 raise ValidationError(errors)
-
-    def save(self, *args, **kwargs):
-        """Гарантированное зануление часов для выходных дней при любом сохранении в БД."""
-        if not self.is_working:
+        else:
             self.start_time = None
             self.end_time = None
-        super().save(*args, **kwargs)
 
+    def clean_day_of_week(self):
+        """Валидация рабочего дня мастера."""
+        WorkSchedule = apps.get_model('masters', 'WorkSchedule')
 
-class ActiveAppointmentsCheckMixin:
-    """
-    Запрещает создавать выходной, если на дату есть активные записи.
-    Проверка выполняется только при создании.
-    """
+        work_schedule = WorkSchedule.objects.filter(
+            master=self.master,
+            day_of_week=self.day_of_week
+        ).exclude(pk=self.pk)
+
+        if work_schedule.exists():
+            raise ValidationError({'day_of_week': 'У мастера уже есть расписание на этот день недели.'})
 
     def validate_no_active_appointments(self):
         """Проверяет отсутствие активных записей на дату."""
@@ -64,25 +125,47 @@ class ActiveAppointmentsCheckMixin:
             start_datetime__date=self.date,
             status=StatusChoices.BOOKED
         ).count()
-        if appointment_count:
+        if appointment_count and self.date >= timezone.now().date():
             raise ValidationError({
                 'is_working': f"На {self.date:%d.%m.%Y} есть {appointment_count} "
                               f"активных записей. Сначала отмените их."
             })
 
 
-class ScheduleInlineMixin:
-    """Миксин для оптимизации запросов в админке при работе с расписанием мастера"""
+class MasterValidationMixin:
+    """Миксин для валидации модели Мастера."""
+    def clean_user(self):
+        if not self.user_id:
+            raise ValidationError('Заполните обязательные поля.')
 
-    def get_queryset(self, request):
-        """Предзагрузка связанных данных мастера для строк инлайна."""
-        return super().get_queryset(request).select_related('master__user')
+        errors = {}
+        if self.pk is None:
+            self._validate_user_is_active(errors)
+            self._validate_user_appointments(errors)
+            self._validate_user_master(errors)
+            self._validate_user_is_staff(errors)
 
+        if errors:
+            raise ValidationError(errors)
 
-class ReadonlyFieldOnEditMixin:
-    readonly_field_name = None
+    def _validate_user_is_active(self, errors):
+        """Проверка статуса активности пользователя."""
+        if not self.user.is_active:
+            add_error(errors, 'user', 'Пользователь должен быть активным.')
 
-    def get_readonly_fields(self, request, obj=None):
-        if obj and self.readonly_field_name:
-            return (self.readonly_field_name,)
-        return ()
+    def _validate_user_is_staff(self, errors):
+        """Проверка админ не может быть мастером."""
+        if self.user.is_staff:
+            add_error(errors, 'user', 'Администратор не может быть мастером.')
+
+    def _validate_user_appointments(self, errors):
+        """Проверка отсутствия записей."""
+        if self.user.appointments.exists():
+            add_error(errors, 'user', 'Пользователь имеет записи на прием и не может быть мастером.')
+
+    def _validate_user_master(self, errors):
+        """Проверка, что у пользователя нет другого профиля мастера."""
+        Master = apps.get_model('masters', 'Master')
+
+        if Master.objects.filter(user=self.user).exclude(pk=self.pk).exists():
+            add_error(errors, 'user', 'Этот пользователь уже является мастером.')

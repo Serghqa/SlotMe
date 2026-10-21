@@ -20,7 +20,7 @@
             <tbody>
                 {% for master in masters %}
                     <tr>
-                        <td>{{ master.user.display_name }}</td>
+                        <td>{{ master.user.name_display }}</td>
                         <td class="text-nowrap">{{ master.user.email }}</td>
                         <td class="text-nowrap">{{ master.user.phone.as_national }}</td>
                         <td>

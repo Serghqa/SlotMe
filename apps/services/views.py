@@ -15,7 +15,8 @@ def service_list_view(request):
     """
     services_queryset = Service.objects.filter(
         is_active=True,
-        masters__is_active=True
+        masters__is_active=True,
+        masters__user__is_active=True
     ).distinct().order_by('name')
     page = request.GET.get('page', 1)
     services_page = get_paginated_page(services_queryset, page, 5)
@@ -30,7 +31,8 @@ def services_by_master_view(request, master_id):
     master = get_object_or_404(
         Master,
         id=master_id,
-        is_active=True
+        is_active=True,
+        user__is_active=True
     )
     services_queryset = master.services.filter(is_active=True).order_by('name')
     page = request.GET.get('page', 1)

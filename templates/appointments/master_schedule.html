@@ -45,7 +45,7 @@
             <tbody>
                 {% for appointment in appointments %}
                     <tr>
-                        <td class="fw-semibold">{{ appointment.client.display_name }}</td>
+                        <td class="fw-semibold">{{ appointment.client.name_display }}</td>
                         <td class="text-nowrap">{{ appointment.start_datetime|date:"H:i" }} — {{ appointment.end_datetime|date:"H:i" }}</td>
                         <td class="text-nowrap">{{ appointment.client.phone.as_national|default:"—" }}</td>
                         <td>{{ appointment.service.name }}</td>

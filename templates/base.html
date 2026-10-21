@@ -90,7 +90,7 @@
                             <a class="nav-link fw-bold {% if request.resolver_match.url_name == 'profile' %}active{% endif %}"
                                 href="{% url 'users:profile' %}"
                                 {% if request.resolver_match.url_name == 'profile' %}aria-current="page"{% endif %}>
-                            {{ user.display_name }}</a>
+                            {{ user.name_display }}</a>
                         </li>
                         <li class="nav-item">
                             <form method="post" action="{% url 'users:logout' %}" class="d-inline">

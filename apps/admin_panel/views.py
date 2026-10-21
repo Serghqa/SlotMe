@@ -23,7 +23,7 @@ def master_list_view(request):
     Показывает активных мастеров, с пагинацией.
     """
     masters_queryset = Master.objects\
-        .filter(is_active=True)\
+        .filter(is_active=True, user__is_active=True)\
             .order_by('user__first_name')\
                 .annotate(services_count=Count('services', filter=~Q(services__is_active=False)))
 
@@ -41,7 +41,8 @@ def services_by_master_view(request, master_id):
     master = get_object_or_404(
         Master,
         id=master_id,
-        is_active=True
+        is_active=True,
+        user__is_active=True
     )
     services_queryset = master.services.filter(is_active=True)
     page = request.GET.get('page', 1)
@@ -103,11 +104,12 @@ def update_appointment_status_view(request, appointment_id):
 
 @admin_required
 def appointment_list_view(request):
+    """Отображение всех записей для администратора."""
     date_str = request.GET.get('date')
     master_id = request.GET.get('master_id')
     status = request.GET.get('status')
 
-    valid_stutuses = [s[0] for s in StatusChoices.choices]
+    valid_statuses = [s[0] for s in StatusChoices.choices]
 
     now = timezone.localtime()
 
@@ -125,7 +127,7 @@ def appointment_list_view(request):
     if master_id and master_id.isdigit():
         appointments_queryset = appointments_queryset.filter(master_id=master_id)
 
-    if status in valid_stutuses:
+    if status in valid_statuses:
         appointments_queryset = appointments_queryset.filter(status=status)
     else:
         status = ''
@@ -134,7 +136,7 @@ def appointment_list_view(request):
     appointments_page = get_paginated_page(appointments_queryset, page, 10)
 
     # Список мастеров для фильтра
-    masters = Master.objects.filter(is_active=True).order_by('user__first_name')
+    masters = Master.objects.filter(is_active=True, user__is_active=True).order_by('user__first_name')
 
     context = {
         'appointments': appointments_page,
@@ -150,6 +152,7 @@ def appointment_list_view(request):
 
 @admin_required
 def cancel_appointment_view(request, appointment_id):
+    """Представление отмены записи администратором."""
     appointment = get_object_or_404(
         Appointment.objects.select_related('master__user'),
         id=appointment_id,
@@ -181,7 +184,7 @@ def cancel_appointment_view(request, appointment_id):
 
         messages.success(
             request,
-            f"Запись к мастеру {appointment.master.user.display_name} на "
+            f"Запись к мастеру {appointment.master.user.name_display} на "
             f"{appointment.start_datetime:%d.%m.%Y} в {appointment.start_datetime:%H:%M} успешно отменена."
         )
 
@@ -203,7 +206,8 @@ def master_schedule_view(request, master_id):
     master = get_object_or_404(
         Master,
         id=master_id,
-        is_active=True
+        is_active=True,
+        user__is_active=True
     )
     schedule_by_day = {s.day_of_week: s for s in master.schedule.all()}
     schedules = []

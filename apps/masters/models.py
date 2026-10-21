@@ -1,7 +1,7 @@
 from django.db import models
 from django.conf import settings
 from apps.core.choices import WeekdaysChoices
-from .utils import WorkingHoursMixin, ActiveAppointmentsCheckMixin
+from .utils import ScheduleValidationMixin, MasterValidationMixin
 
 
 class MasterManager(models.Manager):
@@ -11,12 +11,12 @@ class MasterManager(models.Manager):
         return super().get_queryset().select_related('user')
 
 
-class Master(models.Model):
+class Master(MasterValidationMixin, models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='master_profile',
-        verbose_name='Пользователь'
+        verbose_name='Пользователь',
     )
     services = models.ManyToManyField(
         'services.Service',
@@ -30,7 +30,7 @@ class Master(models.Model):
         blank=True,
         verbose_name='Фото'
     )
-    is_active = models.BooleanField(default=True, verbose_name='Активен')
+    is_active = models.BooleanField(default=True, verbose_name='Статус мастера')
 
     objects = MasterManager()
 
@@ -39,10 +39,19 @@ class Master(models.Model):
         verbose_name_plural = 'Мастера'
 
     def __str__(self):
-        return self.user.first_name or self.user.email
+        return self.user.name_display
+
+    def clean(self):
+        super().clean()
+        self.clean_user()
+
+    @property
+    def is_available(self):
+        """Мастер доступен для записи."""
+        return self.is_active and self.user.is_active
 
 
-class WorkSchedule(WorkingHoursMixin, models.Model):
+class WorkSchedule(ScheduleValidationMixin, models.Model):
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,
@@ -71,14 +80,20 @@ class WorkSchedule(WorkingHoursMixin, models.Model):
     def clean(self):
         super().clean()
         self.clean_working_hours()
+        self.clean_day_of_week()
 
     def __str__(self):
-        if not self.is_working:
-            return f"{self.master.user.display_name} — {self.get_day_of_week_display()}: выходной"
-        return f"{self.master.user.display_name} — {self.get_day_of_week_display()}: {self.start_time:%H:%M}–{self.end_time:%H:%M}"
+        day_of_week_name = self.get_day_of_week_display()
+        master_name = self.master.user.name_display
+
+        if self.is_working and self.start_time and self.end_time:
+            return f"{master_name} - {day_of_week_name}: {self.start_time:%H:%M}-{self.end_time:%H:%M}."
+        if self.is_working:
+            return f"{master_name} - {day_of_week_name}: (время не указано)."
+        return f"{master_name} - {day_of_week_name}: Выходной."
 
 
-class ScheduleException(WorkingHoursMixin, ActiveAppointmentsCheckMixin, models.Model):
+class ScheduleException(ScheduleValidationMixin, models.Model):
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,
@@ -112,6 +127,12 @@ class ScheduleException(WorkingHoursMixin, ActiveAppointmentsCheckMixin, models.
         self.validate_no_active_appointments()
 
     def __str__(self):
+        master_name = self.master.user.name_display
+
+        if self.is_working and self.start_time and self.date and self.start_time and self.end_time:
+            return f"{master_name} — {self.date:%d.%m.%Y}: {self.start_time:%H:%M}–{self.end_time:%H:%M}"
         if self.is_working:
-            return f"{self.master.user.display_name} — {self.date:%d.%m.%Y}: {self.start_time:%H:%M}–{self.end_time:%H:%M}"
-        return f"{self.master.user.display_name} — {self.date:%d.%m.%Y}: выходной"
+            return f"{master_name}: (время не указано)."
+        if self.date:
+            return f"{master_name} - {self.date:%d.%m.%Y}: Выходной."
+        return f"{master_name}: Выходной."

@@ -20,7 +20,7 @@ def master_list_view(request):
         'services',
         queryset=Service.objects.filter(is_active=True).order_by('name'),
     )
-    masters_queryset = Master.objects.filter(is_active=True)\
+    masters_queryset = Master.objects.filter(is_active=True, user__is_active=True)\
         .annotate(active_services_count=Count('services', filter=Q(services__is_active=True)))\
             .prefetch_related(active_services_prefetch)\
                 .order_by('user__first_name')
@@ -37,7 +37,8 @@ def master_detail_view(request, master_id):
     master = get_object_or_404(
         Master,
         id=master_id,
-        is_active=True
+        is_active=True,
+        user__is_active=True
     )
 
     services = master.services.filter(is_active=True).order_by('name')
@@ -90,7 +91,7 @@ def masters_by_service_view(request, service_id):
         id=service_id,
         is_active=True
     )
-    masters_ids = Master.objects.filter(is_active=True, services__id=service_id).values_list('id', flat=True)
+    masters_ids = Master.objects.filter(is_active=True, user__is_active=True, services__id=service_id).values_list('id', flat=True)
     masters_queryset = Master.objects.filter(id__in=masters_ids)\
         .annotate(active_services_count=Count('services', filter=Q(services__is_active=True)))\
             .prefetch_related(active_services_prefetch)\

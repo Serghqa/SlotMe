@@ -1,6 +1,5 @@
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError, transaction
-from django.db.models import Q
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
@@ -42,7 +41,7 @@ def book_appointment_view(request, master_id):
         messages.error(request, 'Только клиенты могут записываться на приём.')
         return redirect(redirect_url)
 
-    master = get_object_or_404(Master, id=master_id, is_active=True)
+    master = get_object_or_404(Master, id=master_id, is_active=True, user__is_active=True)
 
     if not service_id:
         messages.error(request, 'Услуга не выбрана.')
@@ -109,7 +108,7 @@ def book_appointment_view(request, master_id):
 
     messages.success(
         request,
-        f"Вы записаны к {master.user.display_name} "
+        f"Вы записаны к {master.user.name_display} "
         f"на {start_datetime:%d.%m.%Y} в {start_datetime:%H:%M}."
     )
     return redirect('appointments:client_appointments')
@@ -134,7 +133,7 @@ def client_appointments_view(request):
     if tab == 'past':
         appointments_queryset = appointments_queryset.exclude(
             status=StatusChoices.BOOKED,
-            start_datetime__gte = now
+            start_datetime__gte=now
         )
     else:
         appointments_queryset = appointments_queryset.filter(
@@ -178,7 +177,7 @@ def client_cancel_appointment_view(request, appointment_id):
 
         messages.success(
             request,
-            f"Запись к мастеру {appointment.master.user.display_name} на "
+            f"Запись к мастеру {appointment.master.user.name_display} на "
             f"{appointment.start_datetime:%d.%m.%Y} в {appointment.start_datetime:%H:%M} успешно отменена."
         )
         return redirect(to_appointments_url)

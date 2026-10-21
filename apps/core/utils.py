@@ -44,3 +44,10 @@ def get_url_with_params(viewname, url_kwargs=None, **kwargs):
     if clean_kwargs:
         base_url = f"{base_url}?{urlencode(clean_kwargs)}"
     return base_url
+
+
+def add_error(errors: dict, field_error: str, text_error: str):
+    """
+    Добавляет сообщение об ошибке к указанному полю, накапливая их в словаре.
+    """
+    errors.setdefault(field_error, []).append(text_error)

@@ -18,7 +18,7 @@
             <option value="">Все мастера</option>
             {% for master in masters %}
                 <option value="{{ master.id }}" {% if selected_master_id == master.id|stringformat:"s" %}selected{% endif %}>
-                    {{ master.user.display_name }}
+                    {{ master.user.name_display }}
                 </option>
             {% endfor %}
         </select>
@@ -65,8 +65,8 @@
                         <td class="text-muted">#{{ appointment.id }}</td>
                         <td>{{ appointment.start_datetime|date:"d.m.Y" }}</td>
                         <td>{{ appointment.start_datetime|date:"H:i" }}-{{ appointment.end_datetime|date:"H:i" }}</td>
-                        <td>{{ appointment.client.display_name }}</td>
-                        <td>{{ appointment.master.user.display_name }}</td>
+                        <td>{{ appointment.client.name_display }}</td>
+                        <td>{{ appointment.master.user.name_display }}</td>
                         <td>{{ appointment.service.name }}</td>
                         <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
                         <td>

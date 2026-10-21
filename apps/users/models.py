@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from phonenumber_field.modelfields import PhoneNumberField
+from .utils import UserValidationMixin
 
 
 class CustomUserManager(BaseUserManager):
@@ -37,7 +38,7 @@ class CustomUserManager(BaseUserManager):
 
         return self.create_user(email, first_name, phone, password, **extra_fields)
 
-class User(AbstractUser):
+class User(UserValidationMixin, AbstractUser):
     username = None
     email = models.EmailField(unique=True, verbose_name='Электронная почта')
     phone = PhoneNumberField(verbose_name='Телефон')
@@ -46,32 +47,52 @@ class User(AbstractUser):
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['first_name', 'phone']
 
-    objects = CustomUserManager()
+    objects = CustomUserManager() # type: ignore[assignment]
 
     class Meta:
         verbose_name = 'Пользователь'
         verbose_name_plural = 'Пользователи'
 
+
     def __str__(self):
-        return self.get_full_name() or 'Без имени'
+        return self.name_display or 'Без имени'
 
     def save(self, *args, **kwargs):
         if self.email:
             self.email = self.email.lower()
         super().save(*args, **kwargs)
 
+    def clean(self):
+        super().clean()
+        self.clean_user()
+
     @property
-    def display_name(self):
-        return self.first_name or self.email
+    def name_display(self):
+        return self.first_name
+
+    @property
+    def phone_display(self):
+        return self.phone.as_national
 
     @property
     def is_master(self):
-        return hasattr(self, 'master_profile') and not self.is_staff and not self.is_superuser
+        return (
+            hasattr(self, 'master_profile')
+            and not self.is_staff
+            and not self.is_superuser
+        )
 
     @property
     def is_active_master(self):
-        return self.is_master and self.master_profile.is_active
+        return (
+            self.is_master
+            and self.master_profile.is_active
+        )
 
     @property
     def is_client(self):
-        return not self.is_master and not self.is_staff and not self.is_superuser
+        return (
+            not self.is_master
+            and not self.is_staff
+            and not self.is_superuser
+        )

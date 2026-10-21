@@ -28,7 +28,7 @@ class Migration(migrations.Migration):
                 'verbose_name_plural': 'Исключения в расписании',
                 'ordering': ['master', '-date'],
             },
-            bases=(apps.masters.utils.WorkingHoursMixin, apps.masters.utils.ActiveAppointmentsCheckMixin, models.Model),
+            bases=(apps.masters.utils.ScheduleValidationMixin, models.Model),
         ),
         migrations.CreateModel(
             name='WorkSchedule',
@@ -44,7 +44,7 @@ class Migration(migrations.Migration):
                 'verbose_name_plural': 'Рабочие расписания',
                 'ordering': ['master', 'day_of_week'],
             },
-            bases=(apps.masters.utils.WorkingHoursMixin, models.Model),
+            bases=(apps.masters.utils.ScheduleValidationMixin, models.Model),
         ),
         migrations.CreateModel(
             name='Master',

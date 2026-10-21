@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% load url_tags %}
 
-{% block title %}Расписание мастера {{ master.user.display_name }} — SlotMe{% endblock title %}
+{% block title %}Расписание мастера {{ master.user.name_display }} — SlotMe{% endblock title %}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h2>Расписание мастера <span class="text-primary">{{ master.user.display_name }}</span></h2>
+    <h2>Расписание мастера <span class="text-primary">{{ master.user.name_display }}</span></h2>
     <a href="{{ to_masters_url }}" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-arrow-left"></i> Назад к мастерам
     </a>

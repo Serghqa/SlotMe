@@ -31,15 +31,15 @@
                         {% if master.photo %}
                             <img src="{{ master.photo.url }}"
                                 class="master-card-img"
-                                alt="{{ master.user.display_name }}">
+                                alt="{{ master.user.name_display }}">
                         {% else %}
                             <img src="{% static 'img/no-photo.png' %}"
                                 class="master-card-img master-card-img-placeholder"
-                                alt="{{ master.user.display_name }}">
+                                alt="{{ master.user.name_display }}">
                         {% endif %}
                     </div>
                     <div class="card-body d-flex flex-column">
-                        <h5 class="card-title fw-bold">{{ master.user.display_name }}</h5>
+                        <h5 class="card-title fw-bold">{{ master.user.name_display }}</h5>
                         {% if master.bio %}
                             <p class="card-text text-muted small flex-grow-1">
                                 {{ master.bio|truncatewords:15 }}
