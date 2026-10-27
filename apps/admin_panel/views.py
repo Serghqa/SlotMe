@@ -28,7 +28,7 @@ def master_list_view(request):
                 .annotate(services_count=Count('services', filter=~Q(services__is_active=False)))
 
     page = request.GET.get('page', 1)
-    masters_page = get_paginated_page(masters_queryset, page, 3)
+    masters_page = get_paginated_page(masters_queryset, page, 5)
 
     return render(request, 'admin_panel/master_list.html', {'masters': masters_page})
 
@@ -219,7 +219,7 @@ def master_schedule_view(request, master_id):
 
     exceptions_queryset = master.exceptions.order_by('-date')
     page = request.GET.get('page', 1)
-    exceptions_page = get_paginated_page(exceptions_queryset, page, 3)
+    exceptions_page = get_paginated_page(exceptions_queryset, page, 5)
 
     to_masters_url = get_next_url(request, reverse('admin_panel:master_list'))
 

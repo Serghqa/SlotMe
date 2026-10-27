@@ -97,7 +97,7 @@ def masters_by_service_view(request, service_id):
             .prefetch_related(active_services_prefetch)\
                 .order_by('user__first_name')
     page = request.GET.get('page', 1)
-    masters_page = get_paginated_page(masters_queryset, page, 2)
+    masters_page = get_paginated_page(masters_queryset, page, 5)
 
     to_services_url = get_next_url(request, reverse('services:service_list'))
 

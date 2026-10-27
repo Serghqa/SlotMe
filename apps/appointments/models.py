@@ -96,6 +96,15 @@ class Appointment(AppointmentValidationMixin, models.Model):
         return self.start_datetime < timezone.now()
 
     @property
+    def is_ongoing(self):
+        """Запись идёт прямо сейчас."""
+        now = timezone.now()
+        return (
+            self.status == StatusChoices.BOOKED
+            and self.start_datetime <= now < self.end_datetime
+        )
+
+    @property
     def can_be_cancelled(self):
         """Проверяет, что запись можно отменить."""
         return self.is_booked and not self.is_past
@@ -120,3 +129,19 @@ class Appointment(AppointmentValidationMixin, models.Model):
                 return [StatusChoices.BOOKED, StatusChoices.CANCELLED]
 
         return [self.status]
+
+    @property
+    def status_display(self):
+        if self.is_ongoing:
+            return 'Идет'
+        elif self.is_booked and self.is_past:
+            return 'Не закрыта'
+        elif self.is_booked:
+            return 'Забронирована'
+        elif self.is_completed:
+            return 'Завершена'
+        elif self.is_cancelled:
+            return 'Отменена'
+        elif self.is_no_show:
+            return 'Неявка'
+        return 'Неизвестный статус'
