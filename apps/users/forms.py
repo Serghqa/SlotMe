@@ -72,3 +72,11 @@ class AdminUserChangeForm(UserChangeForm):
     class Meta:
         model = User
         fields = ('email', 'first_name', 'phone', 'is_active', 'is_staff')
+
+
+class ProfileEditForm(BootstrapFormMixin, forms.ModelForm):
+    """Форма редактирования профиля."""
+
+    class Meta:
+        model = User
+        fields = ('first_name', 'first_name')
