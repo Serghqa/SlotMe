@@ -79,4 +79,4 @@ class ProfileEditForm(BootstrapFormMixin, forms.ModelForm):
 
     class Meta:
         model = User
-        fields = ('first_name', 'first_name')
+        fields = ('first_name', 'phone')
