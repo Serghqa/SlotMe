@@ -54,11 +54,14 @@
                 <ul class="navbar-nav">
                     {% if user.is_authenticated %}
                         {% if user.is_active_master %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if request.resolver_match.url_name == 'master_schedule' %}active{% endif %}"
-                                    href="{% url 'appointments:master_schedule' %}"
-                                    {% if request.resolver_match.url_name == 'master_schedule' %}aria-current="page"{% endif %}>
-                                Расписание</a>
+                            <li class="nav-item dropdown">
+                                <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                    Расписание
+                                </a>
+                                <ul class="dropdown-menu dropdown-menu-end">
+                                    <li><a class="dropdown-item" href="{% url 'appointments:master_schedule' %}">Моё расписание</a></li>
+                                    <li><a class="dropdown-item" href="{% url 'masters:master_schedule' %}">Мой график</a></li>
+                                </ul>
                             </li>
                         {% endif %}
                         {% if user.is_client %}

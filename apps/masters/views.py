@@ -4,6 +4,8 @@ from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.urls import reverse
 from datetime import datetime
+from apps.core.decorators import master_required
+from apps.core.choices import WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url
 from apps.core.services import get_available_slots
 from .models import Master
@@ -108,3 +110,29 @@ def masters_by_service_view(request, service_id):
     }
 
     return render(request, 'masters/master_list.html', context)
+
+
+@master_required
+def master_schedule_view(request):
+    """График текущего мастера."""
+    master = request.user.master_profile
+
+    schedule_by_day = {s.day_of_week: s for s in master.schedule.all()}
+    schedules = []
+    for day_code, day_label in WeekdaysChoices.choices:
+        schedules.append({
+            'day_label': day_label,
+            'schedule': schedule_by_day.get(day_code)
+        })
+
+    exceptions_queryset = master.exceptions.order_by('-date')
+    page = request.GET.get('page', 1)
+    exceptions_page = get_paginated_page(exceptions_queryset, page, 5)
+
+    context = {
+        'master': master,
+        'schedules': schedules,
+        'exceptions': exceptions_page
+    }
+
+    return render(request, 'masters/master_schedule.html', context)

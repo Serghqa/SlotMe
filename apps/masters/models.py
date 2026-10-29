@@ -92,6 +92,10 @@ class WorkSchedule(ScheduleValidationMixin, models.Model):
             return f"{master_name} - {day_of_week_name}: (время не указано)."
         return f"{master_name} - {day_of_week_name}: Выходной."
 
+    @property
+    def is_working_display(self):
+        return 'Рабочий' if self.is_working else 'Выходной'
+
 
 class ScheduleException(ScheduleValidationMixin, models.Model):
     master = models.ForeignKey(
@@ -136,3 +140,7 @@ class ScheduleException(ScheduleValidationMixin, models.Model):
         if self.date:
             return f"{master_name} - {self.date:%d.%m.%Y}: Выходной."
         return f"{master_name}: Выходной."
+
+    @property
+    def is_working_display(self):
+        return 'Рабочий' if self.is_working else 'Выходной'

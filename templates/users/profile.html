@@ -43,6 +43,9 @@
                 <a href="{% url 'appointments:master_schedule' %}" class="btn btn-outline-primary">
                     <i class="bi bi-calendar-check"></i> Моё расписание
                 </a>
+                <a href="{% url 'masters:master_schedule' %}" class="btn btn-outline-primary">
+                    <i class="bi bi-calendar-week"></i> Мой график
+                </a>
             {% elif user.is_staff %}
                 <a href="{% url 'admin_panel:appointment_list' %}" class="btn btn-outline-primary">
                     <i class="bi bi-journals"></i> Все записи
