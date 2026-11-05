@@ -1,5 +1,12 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm, UserChangeForm, AuthenticationForm, PasswordResetForm, SetPasswordForm
+from django.contrib.auth.forms import (
+    UserCreationForm,
+    UserChangeForm,
+    AuthenticationForm,
+    PasswordResetForm,
+    SetPasswordForm,
+    PasswordChangeForm
+)
 from django.core.exceptions import ValidationError
 from phonenumber_field.formfields import PhoneNumberField
 from .utils import BootstrapFormMixin
@@ -13,6 +20,11 @@ class UserPasswordResetForm(BootstrapFormMixin, PasswordResetForm):
 
 class UserSetPasswordForm(BootstrapFormMixin, SetPasswordForm):
     """Форма для установки нового пароля пользователя."""
+    pass
+
+
+class UserPasswordChangeForm(BootstrapFormMixin, PasswordChangeForm):
+    """Форма для изменения пароля пользователя."""
     pass
 
 
