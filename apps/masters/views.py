@@ -126,13 +126,29 @@ def master_schedule_view(request):
         })
 
     exceptions_queryset = master.exceptions.order_by('-date')
+
+    date_str = request.GET.get('date')
+    type_filter = request.GET.get('type')
+    if date_str:
+        try:
+            filter_date = datetime.fromisoformat(date_str).date()
+            exceptions_queryset = exceptions_queryset.filter(date=filter_date)
+        except ValueError:
+            date_str = ''
+    if type_filter == 'day_off':
+        exceptions_queryset = exceptions_queryset.filter(is_working=False)
+    elif type_filter == 'special_schedule':
+        exceptions_queryset = exceptions_queryset.filter(is_working=True)
+
     page = request.GET.get('page', 1)
     exceptions_page = get_paginated_page(exceptions_queryset, page, 5)
 
     context = {
         'master': master,
         'schedules': schedules,
-        'exceptions': exceptions_page
+        'exceptions': exceptions_page,
+        'selected_date': date_str or '',
+        'selected_type': type_filter or '',
     }
 
     return render(request, 'masters/master_schedule.html', context)

@@ -46,6 +46,43 @@
     <div class="card-header bg-light">
         <h5 class="mb-0">Исключения в расписании</h5>
     </div>
+
+    <!-- Фильтры -->
+    <div class="card-body border-bottom">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-sm-5 col-md-4">
+                <label for="date" class="form-label small fw-bold">Дата</label>
+                <input type="date" name="date" id="date" class="form-control"
+                       value="{{ selected_date }}">
+            </div>
+            <div class="col-sm-5 col-md-4">
+                <label for="type" class="form-label small fw-bold">Статус</label>
+                <select name="type" id="type" class="form-select">
+                    <option value="">Все</option>
+                    <option value="day_off" {% if selected_type == 'day_off' %}selected{% endif %}>Выходной</option>
+                    <option value="special_schedule" {% if selected_type == 'special_schedule' %}selected{% endif %}>Рабочий</option>
+                </select>
+            </div>
+            <div class="col-sm-2 col-md-4">
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary flex-grow-1">Применить</button>
+                    {% if user.is_staff %}
+                        <a href="{% url 'admin_panel:master_schedule' master.id %}"
+                            class="btn btn-outline-secondary" title="Сбросить" aria-label="Сбросить">
+                            <i class="bi bi-x-lg"></i>
+                        </a>
+                    {% elif user.is_active_master %}
+                        <a href="{% url 'masters:master_schedule' %}"
+                            class="btn btn-outline-secondary" title="Сбросить" aria-label="Сбросить">
+                            <i class="bi bi-x-lg"></i>
+                        </a>
+                    {% endif %}
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Таблица -->
     <div class="card-body p-0">
         {% if exceptions %}
             <div class="table-responsive">
