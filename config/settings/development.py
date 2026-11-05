@@ -17,6 +17,10 @@ MIDDLEWARE.insert(1, 'debug_toolbar.middleware.DebugToolbarMiddleware')
 INTERNAL_IPS = ['127.0.0.1']
 # INTERNAL_IPS = ['*']
 
+# Почта (для разработки — console)
+# EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+# DEFAULT_FROM_EMAIL = 'noreply@slotme.ru'
+
 # Логирование в консоль
 # LOGGING = {
 #     'version': 1,

@@ -1,12 +1,23 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm, UserChangeForm, AuthenticationForm
+from django.contrib.auth.forms import UserCreationForm, UserChangeForm, AuthenticationForm, PasswordResetForm, SetPasswordForm
 from django.core.exceptions import ValidationError
 from phonenumber_field.formfields import PhoneNumberField
 from .utils import BootstrapFormMixin
 from .models import User
 
 
+class UserPasswordResetForm(BootstrapFormMixin, PasswordResetForm):
+    """Форма для сброса пароля пользователя."""
+    pass
+
+
+class UserSetPasswordForm(BootstrapFormMixin, SetPasswordForm):
+    """Форма для установки нового пароля пользователя."""
+    pass
+
+
 class LoginForm(BootstrapFormMixin, AuthenticationForm):
+    """Форма аутентификации пользователя."""
     username = forms.EmailField(
         label='Электронная почта',
         widget=forms.EmailInput(attrs={
@@ -23,6 +34,7 @@ class LoginForm(BootstrapFormMixin, AuthenticationForm):
 
 
 class RegistrationForm(BootstrapFormMixin, UserCreationForm):
+    """Форма регистрации пользователя."""
     email = forms.EmailField(
         required=True,
         label='Электронная почта',
@@ -61,14 +73,14 @@ class RegistrationForm(BootstrapFormMixin, UserCreationForm):
 
 
 class AdminUserCreationForm(UserCreationForm):
-
+    """Форма создания пользователя в админке."""
     class Meta:
         model = User
         fields = ('email', 'first_name', 'phone')
 
 
 class AdminUserChangeForm(UserChangeForm):
-
+    """Форма изменения пользователя в админке."""
     class Meta:
         model = User
         fields = ('email', 'first_name', 'phone', 'is_active', 'is_staff')
@@ -76,7 +88,12 @@ class AdminUserChangeForm(UserChangeForm):
 
 class ProfileEditForm(BootstrapFormMixin, forms.ModelForm):
     """Форма редактирования профиля."""
-
     class Meta:
         model = User
-        fields = ('first_name', 'phone')
+        fields = ('first_name', 'phone', 'email')
+
+    def clean_email(self):
+        email = self.cleaned_data.get('email', '').lower()
+        if email and User.objects.filter(email=email).exclude(pk=self.instance.pk).exists():
+            raise ValidationError('Этот email уже занят.')
+        return email

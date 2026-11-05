@@ -12,6 +12,9 @@
                 {% include "includes/user_form_fields.html" %}
                 <button type="submit" class="btn btn-primary w-100 py-2">Войти</button>
             </form>
+            <div class="mt-3 text-center small">
+                <a href="{% url 'users:password_reset' %}" class="text-decoration-none">Забыли пароль?</a>
+            </div>
             <div class="mt-4 text-center small text-muted">
                 Нет аккаунта? <a href="{% url 'users:register' %}" class="text-decoration-none">Зарегистрироваться</a>
             </div>

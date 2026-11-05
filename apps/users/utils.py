@@ -1,5 +1,6 @@
 from django.apps import apps
 from django.core.exceptions import ValidationError
+from django.core.signing import TimestampSigner, SignatureExpired, BadSignature
 from django.contrib.admin import SimpleListFilter
 from django.db.models import Q
 
@@ -62,3 +63,27 @@ class UserValidationMixin:
                 Appointment = apps.get_model('appointments', 'Appointment')
                 if Appointment.objects.filter(client=self).exists():
                     raise ValidationError({'is_staff': 'Пользователь имеет записи как клиент и не может быть админом.'})
+
+
+def make_email_change_token(user, new_email):
+    """
+    Создает токен для подтверждения смены email.
+    """
+    signer = TimestampSigner()
+    value = f"{user.pk}:{new_email}"
+    token = signer.sign(value)
+    return token
+
+
+def parse_email_change_token(token, max_age=3600):
+    """
+    Разбирает токен для подтверждения смены email.
+    Возвращает кортеж (user_id, new_email) или (None, None) если токен недействителен.
+    """
+    signer = TimestampSigner()
+    try:
+        value = signer.unsign(token, max_age=max_age)
+        user_id, new_email = value.split(':', 1)
+        return int(user_id), new_email
+    except (SignatureExpired, BadSignature, ValueError):
+        return None, None
