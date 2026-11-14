@@ -49,12 +49,6 @@
     </div>
     {% render_pagination services %}
 {% else %}
-    <div class="alert alert-info">
-        {% if selected_category %}
-            В категории «{{ selected_category.name }}» у мастера нет услуг.
-        {% else %}
-            У мастера пока нет услуг.
-        {% endif %}
-    </div>
+    {% include "includes/empty_services_alert.html" %}
 {% endif %}
 {% endblock content %}

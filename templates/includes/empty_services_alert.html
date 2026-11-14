@@ -1,0 +1,15 @@
+<div class="alert alert-info">
+    {% if master %}
+        {% if selected_category %}
+            В категории «{{ selected_category.name }}» у мастера нет услуг.
+        {% else %}
+            У мастера пока нет услуг.
+        {% endif %}
+    {% else %}
+        {% if selected_category %}
+            В категории «{{ selected_category.name }}» пока нет услуг.
+        {% else %}
+            Услуг пока нет.
+        {% endif %}
+    {% endif %}
+</div>
