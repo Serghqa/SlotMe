@@ -75,22 +75,22 @@ class MasterAdminMixin:
 
 
 # Валидация моделей
-class ScheduleValidationMixin:
-    """Миксин для валидации моделей с рабочими часами."""
+class WorkingHoursMixin:
+    """Валидация рабочих часов."""
+
     def clean_working_hours(self):
         """Валидация и очистка рабочих часов."""
         if self.is_working:
-
             errors = {}
 
             if not self.start_time:
-                add_error(errors, 'start_time', 'Укажите время начала работы для рабочего дня.')
+                errors['start_time'] = 'Укажите время начала работы для рабочего дня.'
 
             if not self.end_time:
-                add_error(errors, 'end_time', 'Укажите время окончания работы для рабочего дня.')
+                errors['end_time'] = 'Укажите время окончания работы для рабочего дня.'
 
             if self.start_time and self.end_time and self.start_time >= self.end_time:
-                add_error(errors, 'end_time', 'Время окончания работы должно быть позже времени начала.')
+                errors['end_time'] = 'Время окончания работы должно быть позже времени начала.'
 
             if errors:
                 raise ValidationError(errors)
@@ -98,22 +98,33 @@ class ScheduleValidationMixin:
             self.start_time = None
             self.end_time = None
 
+
+class WorkScheduleValidationMixin:
+    """Валидация WorkSchedule."""
+
     def clean_day_of_week(self):
         """Валидация рабочего дня мастера."""
+        if not self.master_id or self.day_of_week is None:
+            return
+
         WorkSchedule = apps.get_model('masters', 'WorkSchedule')
 
         work_schedule = WorkSchedule.objects.filter(
             master=self.master,
-            day_of_week=self.day_of_week
+            day_of_week=self.day_of_week,
         ).exclude(pk=self.pk)
 
         if work_schedule.exists():
-            raise ValidationError({'day_of_week': 'У мастера уже есть расписание на этот день недели.'})
+            raise ValidationError({
+                'day_of_week': 'У мастера уже есть расписание на этот день недели.'
+            })
+
+
+class ScheduleExceptionValidationMixin:
+    """Валидация ScheduleException."""
 
     def validate_no_active_appointments(self):
         """Проверяет отсутствие активных записей на дату."""
-        if self.is_working:
-            return
         if not self.master_id or not self.date:
             return
         if self.pk:
@@ -122,15 +133,39 @@ class ScheduleValidationMixin:
         from apps.core.choices import StatusChoices
         Appointment = apps.get_model('appointments', 'Appointment')
 
-        appointment_count = Appointment.objects.filter(
-            master=self.master,
+        active_appointment = Appointment.objects.filter(
+            master=self.master_id,
             start_datetime__date=self.date,
-            status=StatusChoices.BOOKED
-        ).count()
-        if appointment_count and self.date >= timezone.now().date():
+            status=StatusChoices.BOOKED,
+        )
+
+        if not active_appointment.exists():
+            return
+
+        if not self.is_working:
+            # Выходной — блокируем, если есть записи
+            count = active_appointment.count()
             raise ValidationError({
-                'is_working': f"На {self.date:%d.%m.%Y} есть {appointment_count} "
-                              f"активных записей. Сначала отмените их."
+                'is_working': f"На {self.date:%d.%m.%Y} есть {count} активных записей. Сначала отмените их."
+            })
+
+        # Особые часы — проверяем, что все записи попадают в новый интервал
+        if not self.start_time or not self.end_time:
+            return
+
+        conflicts = []
+        for appointment in active_appointment:
+            appointment_start_time = timezone.localtime(appointment.start_datetime).time()
+            appointment_end_time = timezone.localtime(appointment.end_datetime).time()
+
+            if appointment_start_time < self.start_time or appointment_end_time > self.end_time:
+                conflicts.append(
+                    f"{appointment_start_time:%H:%M}–{appointment_end_time:%H:%M}"
+                )
+        if conflicts:
+            raise ValidationError({
+                'start_time': f"На {self.date:%d.%m.%Y} есть активные записи, которые не попадают в указанный интервал: "
+                              f"{', '.join(conflicts)}. Сначала отмените их."
             })
 
 

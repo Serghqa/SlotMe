@@ -1,7 +1,12 @@
 from django.db import models
 from django.conf import settings
 from apps.core.choices import WeekdaysChoices
-from .utils import ScheduleValidationMixin, MasterValidationMixin
+from .utils import (
+    WorkingHoursMixin,
+    WorkScheduleValidationMixin,
+    ScheduleExceptionValidationMixin,
+    MasterValidationMixin
+)
 
 
 class MasterManager(models.Manager):
@@ -51,7 +56,7 @@ class Master(MasterValidationMixin, models.Model):
         return self.is_active and self.user.is_active
 
 
-class WorkSchedule(ScheduleValidationMixin, models.Model):
+class WorkSchedule(WorkingHoursMixin, WorkScheduleValidationMixin, models.Model):
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,
@@ -97,7 +102,7 @@ class WorkSchedule(ScheduleValidationMixin, models.Model):
         return 'Рабочий' if self.is_working else 'Выходной'
 
 
-class ScheduleException(ScheduleValidationMixin, models.Model):
+class ScheduleException(WorkingHoursMixin, ScheduleExceptionValidationMixin, models.Model):
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,
