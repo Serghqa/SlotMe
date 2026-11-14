@@ -10,6 +10,7 @@ from apps.core.decorators import master_required
 from apps.core.services import get_available_slots
 from apps.core.utils import get_paginated_page, get_url_with_params, get_next_url
 from apps.core.choices import StatusChoices
+from apps.services.utils import get_available_services
 from .models import Appointment
 
 
@@ -41,13 +42,9 @@ def book_appointment_view(request, master_id):
         messages.error(request, 'Только клиенты могут записываться на приём.')
         return redirect(redirect_url)
 
-    master = get_object_or_404(Master, id=master_id, is_active=True, user__is_active=True)
-
-    if not service_id:
+    if not service_id or not service_id.isdigit():
         messages.error(request, 'Услуга не выбрана.')
         return redirect(redirect_url)
-
-    service = get_object_or_404(master.services, id=service_id, is_active=True)
 
     # Проверка обязательных полей
     if not date_str or not time_str:
@@ -56,9 +53,8 @@ def book_appointment_view(request, master_id):
 
     # Собираем datetime
     try:
-        start_datetime = timezone.make_aware(
-            datetime.strptime(f"{date_str} {time_str}", '%Y-%m-%d %H:%M')
-        )
+        naive_dt = datetime.strptime(f"{date_str} {time_str}", '%Y-%m-%d %H:%M')
+        start_datetime = timezone.make_aware(naive_dt, timezone.get_current_timezone())
     except ValueError:
         messages.error(request, 'Неверный формат даты или времени.')
         return redirect(redirect_url)
@@ -67,6 +63,17 @@ def book_appointment_view(request, master_id):
     if start_datetime < timezone.now():
         messages.error(request, 'Нельзя записаться на прошедшее время.')
         return redirect(redirect_url)
+
+    master = get_object_or_404(
+        Master,
+        id=master_id,
+        is_active=True,
+        user__is_active=True
+    )
+    service = get_object_or_404(
+        get_available_services(master, with_category=False),
+        id=service_id
+    )
 
     # Проверка: слот свободен
     end_datetime = start_datetime + service.duration

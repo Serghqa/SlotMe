@@ -51,10 +51,14 @@ class AppointmentValidationMixin:
 
     def _validate_service(self, errors):
         """
-        Проверяет, что услуга активна.
+        Проверяет, что услуга и категория активны.
         """
         if not self.service.is_active:
             text_error = f"Услуга {self.service.name} неактивна."
+            add_error(errors, 'service', text_error)
+
+        if not self.service.category.is_active:
+            text_error = f"Категория {self.service.category.name}, к которой относится услуга {self.service.name}, неактивна."
             add_error(errors, 'service', text_error)
 
     def _validate_master(self, errors):

@@ -2,11 +2,37 @@
 {% load url_tags %}
 
 {% block title %}
-    Услуги — SlotMe
+    {% if selected_category %}
+        {{ selected_category.name }} — SlotMe
+    {% else %}
+        Услуги — SlotMe
+    {% endif %}
 {% endblock title %}
 
 {% block content %}
-<h2 class="mb-4">Наши услуги</h2>
+<h2 class="mb-4">
+    {% if selected_category %}
+        {{ selected_category.name }}
+    {% else %}
+        Наши услуги
+    {% endif %}
+</h2>
+
+<!-- Фильтр по категориям -->
+{% if categories %}
+    <div class="mb-4 d-flex flex-wrap gap-2">
+        <a href="{% url 'services:service_list' %}"
+           class="btn btn-sm {% if not selected_category %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+            Все
+        </a>
+        {% for category in categories %}
+            <a href="?category={{ category.slug }}"
+               class="btn btn-sm {% if selected_category == category %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                {{ category.name }}
+            </a>
+        {% endfor %}
+    </div>
+{% endif %}
 
 {% if services %}
     <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
@@ -14,6 +40,9 @@
             <div class="col">
                 <div class="card h-100 shadow-sm">
                     <div class="card-body d-flex flex-column">
+                        {% if service.category %}
+                            <small class="text-muted mb-1">{{ service.category.name }}</small>
+                        {% endif %}
                         <h5 class="card-title fw-bold">{{ service.name }}</h5>
                         {% if service.description %}
                             <p class="card-text text-muted small flex-grow-1">
@@ -41,6 +70,12 @@
     <!-- БЛОК ПАГИНАЦИИ BOOTSTRAP -->
     {% render_pagination services %}
 {% else %}
-    <div class="alert alert-info">Услуг пока нет.</div>
+    <div class="alert alert-info">
+        {% if selected_category %}
+            В категории «{{ selected_category.name }}» пока нет услуг.
+        {% else %}
+            Услуг пока нет.
+        {% endif %}
+    </div>
 {% endif %}
 {% endblock content %}

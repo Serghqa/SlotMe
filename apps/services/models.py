@@ -19,6 +19,12 @@ class Service(models.Model):
         validators=[MinValueValidator(timedelta(minutes=1))]
     )
     is_active = models.BooleanField(default=True, verbose_name='Активна')
+    category = models.ForeignKey(
+        'Category',
+        on_delete=models.PROTECT,
+        related_name='services',
+        verbose_name='Категория'
+    )
 
     class Meta:
         verbose_name = 'Услуга'
@@ -56,3 +62,17 @@ class Service(models.Model):
 
     def __str__(self):
         return f"{self.name} {self.duration_display} {self.price_display}"
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=100, verbose_name='Название')
+    slug = models.SlugField(unique=True, verbose_name='Слаг')
+    is_active = models.BooleanField(default=True, verbose_name='Активна')
+
+    class Meta:
+        verbose_name = 'Категория'
+        verbose_name_plural = 'Категории'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name

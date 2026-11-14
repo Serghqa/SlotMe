@@ -1,9 +1,8 @@
 from django.apps import apps
-from apps.core.utils import get_paginated_page
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
-from apps.core.utils import get_next_url
-from .models import Service
+from apps.core.utils import get_next_url, get_paginated_page
+from .utils import get_available_services, filter_by_category_slug
 
 
 Master = apps.get_model('masters', 'Master')
@@ -13,15 +12,22 @@ def service_list_view(request):
     """
     Страница со списком услуг.
     """
-    services_queryset = Service.objects.filter(
-        is_active=True,
-        masters__is_active=True,
-        masters__user__is_active=True
-    ).distinct().order_by('name')
+    category_slug = request.GET.get('category')
+
+    services_queryset = get_available_services()
+    services_queryset, categories, selected_category = \
+        filter_by_category_slug(services_queryset, category_slug)
+
     page = request.GET.get('page', 1)
     services_page = get_paginated_page(services_queryset, page, 5)
 
-    return render(request, 'services/service_list.html', {'services': services_page})
+    context = {
+        'services': services_page,
+        'categories': categories,
+        'selected_category': selected_category
+    }
+
+    return render(request, 'services/service_list.html', context)
 
 
 def services_by_master_view(request, master_id):
@@ -34,7 +40,12 @@ def services_by_master_view(request, master_id):
         is_active=True,
         user__is_active=True
     )
-    services_queryset = master.services.filter(is_active=True).order_by('name')
+    category_slug = request.GET.get('category')
+
+    services_queryset = get_available_services(master)
+    services_queryset, categories, selected_category = \
+        filter_by_category_slug(services_queryset, category_slug)
+
     page = request.GET.get('page', 1)
     services_page = get_paginated_page(services_queryset, page, 5)
 
@@ -43,6 +54,8 @@ def services_by_master_view(request, master_id):
     context = {
         'master': master,
         'services': services_page,
+        'categories': categories,
+        'selected_category': selected_category,
         'to_masters_url': to_masters_url,
     }
     return render(request, 'services/master_services.html', context)

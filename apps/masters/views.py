@@ -8,7 +8,9 @@ from apps.core.decorators import master_required
 from apps.core.choices import WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url
 from apps.core.services import get_available_slots
+from apps.services.utils import get_available_services
 from .models import Master
+from .utils import get_available_masters
 
 
 Service = apps.get_model('services', 'Service')
@@ -18,14 +20,8 @@ def master_list_view(request):
     """
     Страница со списком всех мастеров.
     """
-    active_services_prefetch = Prefetch(
-        'services',
-        queryset=Service.objects.filter(is_active=True).order_by('name'),
-    )
-    masters_queryset = Master.objects.filter(is_active=True, user__is_active=True)\
-        .annotate(active_services_count=Count('services', filter=Q(services__is_active=True)))\
-            .prefetch_related(active_services_prefetch)\
-                .order_by('user__first_name')
+    masters_queryset = get_available_masters()
+
     page = request.GET.get('page', 1)
     masters_page = get_paginated_page(masters_queryset, page, 5)
 
@@ -43,7 +39,7 @@ def master_detail_view(request, master_id):
         user__is_active=True
     )
 
-    services = master.services.filter(is_active=True).order_by('name')
+    services = get_available_services(master)
     date_str = request.GET.get('date')
     service_id = request.GET.get('service_id')
 
@@ -84,20 +80,14 @@ def masters_by_service_view(request, service_id):
     """
     Представление списка всех мастеров, которые предоставляют конкретную услугу.
     """
-    active_services_prefetch = Prefetch(
-        'services',
-        queryset=Service.objects.filter(is_active=True).order_by('name'),
-    )
     service = get_object_or_404(
-        Service,
+        Service.objects.select_related('category'),
         id=service_id,
-        is_active=True
+        is_active=True,
+        category__is_active=True
     )
-    masters_ids = Master.objects.filter(is_active=True, user__is_active=True, services__id=service_id).values_list('id', flat=True)
-    masters_queryset = Master.objects.filter(id__in=masters_ids)\
-        .annotate(active_services_count=Count('services', filter=Q(services__is_active=True)))\
-            .prefetch_related(active_services_prefetch)\
-                .order_by('user__first_name')
+    masters_queryset = get_available_masters(service=service)
+
     page = request.GET.get('page', 1)
     masters_page = get_paginated_page(masters_queryset, page, 5)
 

@@ -1,11 +1,13 @@
 from django.apps import apps
 from django.contrib import admin
 from django.core.exceptions import ValidationError
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.urls import reverse
 from apps.core.utils import add_error
+from apps.services.utils import get_available_services
 
 
 # Миксины адмики
@@ -169,3 +171,28 @@ class MasterValidationMixin:
 
         if Master.objects.filter(user=self.user).exclude(pk=self.pk).exists():
             add_error(errors, 'user', 'Этот пользователь уже является мастером.')
+
+
+def get_available_masters(service=None):
+    """
+    Возвращает активных мастеров с предзагруженными активными услугами
+    и их количеством. Если передан service — фильтрует по этой услуге.
+    """
+    Master = apps.get_model('masters', 'Master')
+
+    active_services_prefetch = Prefetch(
+        'services',
+        queryset=get_available_services(with_category=False),
+    )
+
+    queryset = Master.objects.filter(is_active=True, user__is_active=True)\
+        .annotate(active_services_count=Count('services', filter=Q(services__is_active=True, services__category__is_active=True)))\
+            .prefetch_related(active_services_prefetch)\
+                .order_by('user__first_name')
+
+
+    if service is not None:
+        provides_service = service.masters.filter(pk=OuterRef('pk'))
+        queryset = queryset.filter(Exists(provides_service))
+
+    return queryset
