@@ -14,20 +14,7 @@
 </div>
 
 <!-- Фильтр по категориям -->
-{% if categories %}
-    <div class="mb-4 d-flex flex-wrap gap-2">
-        <a href="{% url 'services:master_services' master.id %}"
-           class="btn btn-sm {% if not selected_category %}btn-primary{% else %}btn-outline-secondary{% endif %}">
-            Все
-        </a>
-        {% for category in categories %}
-            <a href="?category={{ category.slug }}"
-               class="btn btn-sm {% if selected_category == category %}btn-primary{% else %}btn-outline-secondary{% endif %}">
-                {{ category.name }}
-            </a>
-        {% endfor %}
-    </div>
-{% endif %}
+{% include "includes/category_filter.html" %}
 
 {% if services %}
     <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
