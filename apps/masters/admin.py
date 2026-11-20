@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.admin import RelatedOnlyFieldListFilter
 from .models import Master, WorkSchedule, ScheduleException
-from .utils import MasterAdminMixin, ScheduleAdminMixin, WorkScheduleInlineAdminMixin
+from .utils import MasterAdminMixin, ScheduleAdminMixin, WorkScheduleInlineAdminMixin, ScheduleExceptionAdminMixin
 
 
 class WorkScheduleInline(WorkScheduleInlineAdminMixin, admin.TabularInline):
@@ -36,7 +36,7 @@ class WorkScheduleAdmin(ScheduleAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(ScheduleException)
-class ScheduleExceptionAdmin(ScheduleAdminMixin, admin.ModelAdmin):
+class ScheduleExceptionAdmin(ScheduleAdminMixin, ScheduleExceptionAdminMixin, admin.ModelAdmin):
     fields = ('master', 'date', 'is_working', 'start_time', 'end_time', 'reason')
     list_display = ('master', 'date', 'is_working', 'start_time', 'end_time', 'reason')
     list_filter = ('master__is_active', 'is_working', 'date', ('master', RelatedOnlyFieldListFilter))

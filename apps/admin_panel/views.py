@@ -1,5 +1,6 @@
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError
+from django.db.models import ProtectedError
 from django.contrib import messages
 from apps.core.decorators import admin_required
 from django.shortcuts import redirect, render, get_object_or_404
@@ -9,11 +10,13 @@ from django.utils import timezone
 from datetime import datetime
 from apps.core.choices import StatusChoices, WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url
+from apps.masters.forms import ScheduleExceptionForm
 from apps.services.utils import get_available_services, filter_by_category_slug
 
 
 Appointment = apps.get_model('appointments', 'Appointment')
 Master = apps.get_model('masters', 'Master')
+ScheduleException = apps.get_model('masters', 'ScheduleException')
 
 
 @admin_required
@@ -254,3 +257,58 @@ def master_schedule_view(request, master_id):
         'selected_type': type_filter or '',
     }
     return render(request, 'admin_panel/master_schedule.html', context)
+
+
+@admin_required
+def create_schedule_exception_view(request, master_id):
+    """
+    Создание исключения в расписании мастера для администратора.
+    """
+    master = get_object_or_404(
+        Master, id=master_id, is_active=True, user__is_active=True
+    )
+    to_schedule_url = get_next_url(request, reverse('admin_panel:master_schedule', kwargs={'master_id': master.id}))
+
+    if request.method == 'POST':
+        form = ScheduleExceptionForm(request.POST, master=master)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Исключение добавлено.')
+            return redirect(to_schedule_url)
+    else:
+        form = ScheduleExceptionForm(master=master)
+
+    context = {
+        'master': master,
+        'form': form,
+        'to_schedule_url': to_schedule_url,
+    }
+    return render(request, 'admin_panel/schedule_exception_form.html', context)
+
+
+@admin_required
+def delete_schedule_exception_view(request, master_id, exception_id):
+    """Удаление исключения в расписании мастера."""
+    master = get_object_or_404(
+        Master, id=master_id, is_active=True, user__is_active=True
+    )
+    exception = get_object_or_404(
+        ScheduleException, id=exception_id, master=master
+    )
+
+    to_schedule_url = get_next_url(request, reverse('admin_panel:master_schedule', kwargs={'master_id': master.id}),)
+
+    if request.method == 'POST':
+        try:
+            exception.delete()
+            messages.success(request, 'Исключение удалено.')
+        except ProtectedError as e:
+            messages.error(request, str(e.args[0]))
+        return redirect(to_schedule_url)
+
+    context = {
+        'master': master,
+        'exception': exception,
+        'to_schedule_url': to_schedule_url,
+    }
+    return render(request, 'admin_panel/schedule_exception_delete.html', context)

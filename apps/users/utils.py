@@ -1,3 +1,4 @@
+from django import forms
 from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.signing import TimestampSigner, SignatureExpired, BadSignature
@@ -12,8 +13,16 @@ class BootstrapFormMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
-            if 'class' not in field.widget.attrs:
-                field.widget.attrs['class'] = 'form-control'
+            widget = field.widget
+            if 'class' in widget.attrs:
+                continue
+
+            if isinstance(widget, (forms.CheckboxInput, forms.RadioSelect)):
+                widget.attrs['class'] = 'form-check-input'
+            elif isinstance(widget, forms.Select):
+                widget.attrs['class'] = 'form-select'
+            else:
+                widget.attrs['class'] = 'form-control'
 
     def add_error(self, field, error):
         super().add_error(field, error)

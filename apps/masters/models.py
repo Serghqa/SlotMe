@@ -130,10 +130,14 @@ class ScheduleException(WorkingHoursMixin, ScheduleExceptionValidationMixin, mod
             )
         ]
 
+    def delete(self, *args, **kwargs):
+        self.validate_can_delete()
+        return super().delete(*args, **kwargs)
+
     def clean(self):
         super().clean()
         self.clean_working_hours()
-        self.validate_no_active_appointments()
+        self.validate_can_create()
 
     def __str__(self):
         master_name = self.master.user.name_display

@@ -7,20 +7,39 @@
 {% endif %}
 
 {% for field in form %}
-    <div class="mb-3">
-        <label for="{{ field.id_for_label }}" class="form-label small fw-bold">
-            {{ field.label }}
-        </label>
-        {{ field }}
-        {% if field.errors %}
-            <div class="invalid-feedback d-block">
-                {% for error in field.errors %}
-                    <div>{{ error }}</div>
-                {% endfor %}
-            </div>
-        {% endif %}
-        {% if field.help_text %}
-            <div class="form-text small lh-sm text-muted mt-1">{{ field.help_text }}</div>
-        {% endif %}
-    </div>
+    {% if field.widget_type == 'checkbox' %}
+        <div class="form-check mb-3">
+            {{ field }}
+            <label for="{{ field.id_for_label }}" class="form-check-label">
+                {{ field.label }}
+            </label>
+            {% if field.help_text %}
+                <div class="form-text small lh-sm text-muted mt-1">{{ field.help_text }}</div>
+            {% endif %}
+            {% if field.errors %}
+                <div class="invalid-feedback d-block">
+                    {% for error in field.errors %}
+                        <div>{{ error }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+    {% else %}
+        <div class="mb-3">
+            <label for="{{ field.id_for_label }}" class="form-label small fw-bold">
+                {{ field.label }}
+            </label>
+            {{ field }}
+            {% if field.errors %}
+                <div class="invalid-feedback d-block">
+                    {% for error in field.errors %}
+                        <div>{{ error }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            {% if field.help_text %}
+                <div class="form-text small lh-sm text-muted mt-1">{{ field.help_text }}</div>
+            {% endif %}
+        </div>
+    {% endif %}
 {% endfor %}

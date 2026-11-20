@@ -1,11 +1,12 @@
 from django.apps import apps
 from django.contrib import admin
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, ProtectedError
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.urls import reverse
+from datetime import time
 from apps.core.utils import add_error
 from apps.services.utils import get_available_services
 
@@ -26,6 +27,27 @@ class ScheduleAdminMixin:
         if obj and self.readonly_fields:
             return self.readonly_fields
         return ()
+
+
+class ScheduleExceptionAdminMixin:
+    """Миксин администраторского класса ScheduleExceptionAdmin."""
+    def get_deleted_objects(self, objs, request):
+        deleted_objects, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+
+        for obj in objs:
+            try:
+                obj.validate_can_delete()
+            except ProtectedError as e:
+                for app in e.protected_objects:
+                    url = reverse('admin:appointments_appointment_change', args=[app.pk])
+                    protected.append(
+                        format_html('<a href="{}">{}</a>', url, str(app))
+                    )
+
+        return deleted_objects, model_count, perms_needed, protected
+
 
 class WorkScheduleInlineAdminMixin:
     """Миксин инлайн класса WorkScheduleInline."""
@@ -122,51 +144,94 @@ class WorkScheduleValidationMixin:
 
 class ScheduleExceptionValidationMixin:
     """Валидация ScheduleException."""
-
-    def validate_no_active_appointments(self):
-        """Проверяет отсутствие активных записей на дату."""
+    def _get_active_appointments_for_date(self):
+        """Возвращает список активных записей мастера на дату исключения."""
         if not self.master_id or not self.date:
-            return
-        if self.pk:
-            return
+            return []
 
         from apps.core.choices import StatusChoices
         Appointment = apps.get_model('appointments', 'Appointment')
 
-        active_appointment = Appointment.objects.filter(
-            master=self.master_id,
-            start_datetime__date=self.date,
-            status=StatusChoices.BOOKED,
+        return list(
+            Appointment.objects.filter(
+                master_id=self.master_id,
+                start_datetime__date=self.date,
+                status=StatusChoices.BOOKED,
+            )
         )
 
-        if not active_appointment.exists():
+    @staticmethod
+    def _format_conflicts(appointment_start_time: time, appointment_end_time: time):
+        """Строковое представление конфликта."""
+        return f"{appointment_start_time:%H:%M}–{appointment_end_time:%H:%M}"
+
+    def _get_conflicts(self, appointments, del_exc=False):
+        """
+        Возвращает кортеж списков:
+            --conflicts: список строк времени конфликта.
+            --blocking_appointments: запись блокирующая создание исключения.
+        """
+        conflicts = []
+        blocking_appointments = []
+
+        for appointment in appointments:
+            appointment_start_time = timezone.localtime(appointment.start_datetime).time()
+            appointment_end_time = timezone.localtime(appointment.end_datetime).time()
+            if del_exc:
+                if appointment_start_time < self.end_time and appointment_end_time > self.start_time:
+                    blocking_appointments.append(appointment)
+                    conflicts.append(self._format_conflicts(appointment_start_time, appointment_end_time))
+            else:
+                if appointment_start_time < self.start_time or appointment_end_time > self.end_time:
+                    blocking_appointments.append(appointment)
+                    conflicts.append(self._format_conflicts(appointment_start_time, appointment_end_time))
+
+        return conflicts, blocking_appointments
+
+    def validate_can_create(self):
+        """Проверяет совместимость активных записей при создании и редактировании исключения."""
+        appointments = self._get_active_appointments_for_date()
+
+        if not appointments:
             return
 
         if not self.is_working:
             # Выходной — блокируем, если есть записи
-            count = active_appointment.count()
             raise ValidationError({
-                'is_working': f"На {self.date:%d.%m.%Y} есть {count} активных записей. Сначала отмените их."
+                'is_working': (
+                    f"На {self.date:%d.%m.%Y} есть {len(appointments)} активных записей. "
+                    f"Сначала отмените или перенесите их."
+                )
             })
 
-        # Особые часы — проверяем, что все записи попадают в новый интервал
+        # Особые часы — проверяем, что все записи попадают внутрь нового интервала
         if not self.start_time or not self.end_time:
             return
 
-        conflicts = []
-        for appointment in active_appointment:
-            appointment_start_time = timezone.localtime(appointment.start_datetime).time()
-            appointment_end_time = timezone.localtime(appointment.end_datetime).time()
-
-            if appointment_start_time < self.start_time or appointment_end_time > self.end_time:
-                conflicts.append(
-                    f"{appointment_start_time:%H:%M}–{appointment_end_time:%H:%M}"
-                )
+        conflicts, _ = self._get_conflicts(appointments)
         if conflicts:
             raise ValidationError({
                 'start_time': f"На {self.date:%d.%m.%Y} есть активные записи, которые не попадают в указанный интервал: "
-                              f"{', '.join(conflicts)}. Сначала отмените их."
+                              f"{', '.join(conflicts)}. Сначала отмените или перенесите их."
             })
+
+    def validate_can_delete(self):
+        """Запрещает удаление исключения, если на эту дату/интервал есть активные записи."""
+        if not self.is_working or not self.start_time or not self.end_time:
+            return
+
+        appointments = self._get_active_appointments_for_date()
+        if not appointments:
+            return
+
+        conflicts, blocking_appointments = self._get_conflicts(appointments, True)
+
+        if blocking_appointments:
+            raise ProtectedError(
+                f"На {self.date:%d.%m.%Y} есть активные записи, которые попадают в указанный интервал: "
+                f"{', '.join(conflicts)}. Сначала отмените или перенесите их.",
+                set(blocking_appointments)
+            )
 
 
 class MasterValidationMixin:

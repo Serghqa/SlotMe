@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Удалить исключение — SlotMe{% endblock title %}
+
+{% block content %}
+<div class="row justify-content-center my-5">
+    <div class="col-md-6 col-lg-5">
+        <div class="card shadow-sm p-4 border-danger-subtle">
+            <div class="card-header bg-danger-subtle text-danger-emphasis fw-semibold mb-3">
+                <i class="bi bi-exclamation-triangle"></i> Удаление исключения
+            </div>
+
+            <p class="mb-3">
+                Мастер: <strong>{{ master.user.name_display }}</strong>
+            </p>
+
+            <p class="mb-3">
+                <strong>Дата:</strong> {{ exception.date|date:"d.m.Y" }}<br>
+                <strong>Тип:</strong> {{ exception.is_working_display }}<br>
+                {% if exception.is_working %}
+                    <strong>Время:</strong> {{ exception.start_time|time:"H:i" }}–{{ exception.end_time|time:"H:i" }}<br>
+                {% endif %}
+                {% if exception.reason %}
+                    <strong>Причина:</strong> {{ exception.reason }}<br>
+                {% endif %}
+            </p>
+
+            <p class="text-muted small">
+                Если внутри интервала есть активные записи — удаление будет заблокировано.
+            </p>
+
+            <form method="post" novalidate>
+                {% csrf_token %}
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-danger flex-grow-1 py-2">Удалить</button>
+                    <a href="{{ to_schedule_url }}" class="btn btn-outline-secondary py-2">Отмена</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock content %}
