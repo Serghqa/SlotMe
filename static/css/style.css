@@ -41,3 +41,43 @@ body {
 .col-actions {
     min-width: 130px;
 }
+
+/* Рабочий день — обычная цифра + синяя обводка */
+.flatpickr-day.day-working {
+    color: #212529 !important;
+    /* border: 1px solid #0d6efd !important; */
+    /* border-radius: 50% !important; */
+    background-color: transparent !important;
+}
+
+.flatpickr-day.day-working:hover {
+    background-color: #e7f1ff !important;
+    color: #0d6efd !important;
+}
+
+/* Сегодня (нерабочий) — серая обводка */
+.flatpickr-day.today:not(.selected):not(.day-working) {
+    border: 1px solid #adb5bd !important;
+    border-radius: 50% !important;
+    color: #adb5bd !important;
+}
+
+/* Сегодня (рабочий) — серая снаружи + синяя внутри */
+/* .flatpickr-day.today.day-working:not(.selected) {
+    border: 1px solid #adb5bd !important;
+    box-shadow: inset 0 0 0 2px #0d6efd;
+    border-radius: 50% !important;
+    color: #0d6efd !important;
+    font-weight: 600;
+} */
+
+/* Выбранный — синий круг, белый текст */
+.flatpickr-day.selected,
+.flatpickr-day.selected:hover {
+    background-color: #0d6efd !important;
+    color: #ffffff !important;
+    border-radius: 50% !important;
+    font-weight: 600;
+    border: none !important;
+    box-shadow: none !important;   /* убираем двойную обводку у выбранного */
+}

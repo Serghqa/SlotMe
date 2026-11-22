@@ -7,10 +7,11 @@
 <h2 class="mb-4 fw-bold">Все записи</h2>
 
 <!-- Фильтры -->
-<form method="get" class="row g-3 mb-4 align-items-end">
+<form method="get" class="row g-3 mb-4 align-items-end" id="filter-form">
     <div class="col-sm-6 col-md-3">
-        <label for="date" class="form-label small fw-bold">Дата</label>
-        <input type="date" name="date" id="date" class="form-control" value="{{ selected_date|default:'' }}">
+        <label for="datepicker-admin" class="form-label small fw-bold">Дата</label>
+        <input type="text" name="date" id="datepicker-admin" class="form-control" value="{{ selected_date|default:'' }}" placeholder="Все даты" readonly>
+        {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-admin" form_id="filter-form" default_date=selected_date disable_mobile=True %}
     </div>
     <div class="col-sm-6 col-md-3">
         <label for="master_id" class="form-label small fw-bold">Мастер</label>
@@ -41,6 +42,12 @@
         </div>
     </div>
 </form>
+
+{% if not selected_date and not selected_master_id and not selected_status %}
+    <div class="alert alert-info small py-2 mb-3">
+        <i class="bi bi-info-circle"></i> Показаны все записи. Используйте фильтры для уточнения.
+    </div>
+{% endif %}
 
 <!-- Таблица -->
 {% if appointments %}
@@ -178,39 +185,38 @@
 
 <!-- Скрипт управления окном -->
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    const adminModal = document.getElementById('adminActionModal');
+    document.addEventListener('DOMContentLoaded', function () {
+        const adminModal = document.getElementById('adminActionModal');
 
-    if (adminModal) {
-        adminModal.addEventListener('show.bs.modal', function (event) {
-            // Кнопка, на которую нажал менеджер
-            const button = event.relatedTarget;
+        if (adminModal) {
+            adminModal.addEventListener('show.bs.modal', function (event) {
+                // Кнопка, на которую нажал менеджер
+                const button = event.relatedTarget;
 
-            // Извлекаем все переданные данные из data-атрибутов
-            const actionUrl = button.getAttribute('data-action-url');
-            const statusValue = button.getAttribute('data-status-value');
-            const titleText = button.getAttribute('data-title');
-            const bodyText = button.getAttribute('data-text');
-            const btnClass = button.getAttribute('data-btn-class');
+                // Извлекаем все переданные данные из data-атрибутов
+                const actionUrl = button.getAttribute('data-action-url');
+                const statusValue = button.getAttribute('data-status-value');
+                const titleText = button.getAttribute('data-title');
+                const bodyText = button.getAttribute('data-text');
+                const btnClass = button.getAttribute('data-btn-class');
 
-            // Находим элементы в модальном окне
-            const modalTitle = adminModal.querySelector('#adminActionModalLabel');
-            const modalText = adminModal.querySelector('#modal-action-text');
-            const modalForm = adminModal.querySelector('#modal-action-form');
-            const modalStatusInput = adminModal.querySelector('#modal-status-input');
-            const modalSubmitBtn = adminModal.querySelector('#modal-submit-btn');
+                // Находим элементы в модальном окне
+                const modalTitle = adminModal.querySelector('#adminActionModalLabel');
+                const modalText = adminModal.querySelector('#modal-action-text');
+                const modalForm = adminModal.querySelector('#modal-action-form');
+                const modalStatusInput = adminModal.querySelector('#modal-status-input');
+                const modalSubmitBtn = adminModal.querySelector('#modal-submit-btn');
 
-            // Обновляем контент окна
-            modalTitle.textContent = titleText;
-            modalText.textContent = bodyText;
-            modalForm.setAttribute('action', actionUrl);
-            modalStatusInput.value = statusValue;
+                // Обновляем контент окна
+                modalTitle.textContent = titleText;
+                modalText.textContent = bodyText;
+                modalForm.setAttribute('action', actionUrl);
+                modalStatusInput.value = statusValue;
 
-            // Сбрасываем старые цвета кнопки и ставим новый класс (btn-success, btn-danger или btn-warning)
-            modalSubmitBtn.className = 'btn ' + btnClass;
-        });
-    }
-});
+                // Сбрасываем старые цвета кнопки и ставим новый класс (btn-success, btn-danger или btn-warning)
+                modalSubmitBtn.className = 'btn ' + btnClass;
+            });
+        }
+    });
 </script>
-
 {% endblock content %}

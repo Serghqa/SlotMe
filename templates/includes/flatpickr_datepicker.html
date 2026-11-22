@@ -1,0 +1,58 @@
+{% comment %}
+Универсальный календарь Flatpickr.
+Параметры:
+  input_id — id инпута (обязательно)
+  form_id — id формы для автосабмита (опционально)
+  default_date — начальная дата (опционально)
+  min_date — минимальная дата (опционально)
+  max_date — максимальная дата (опционально)
+  working_dates_json — JSON-список рабочих дат (опционально)
+{% endcomment %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const inputId = '{{ input_id }}';
+        const inputEl = document.getElementById(inputId);
+        if (!inputEl) return;
+
+        const config = {
+            locale: "ru",
+            dateFormat: "Y-m-d",
+            defaultDate: '{{ default_date|default:"" }}',
+        };
+
+        {% if min_date %}config.minDate = '{{ min_date }}';{% endif %}
+        {% if max_date %}config.maxDate = '{{ max_date }}';{% endif %}
+
+        {% if form_id %}
+        config.onChange = function (selectedDates, dateStr) {
+            document.getElementById('{{ form_id }}').submit();
+        };
+        {% endif %}
+
+        {% if working_dates_json %}
+        const workingDates = new Set({{ working_dates_json|safe }});
+        config.disable = [
+        function (date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            const dateStr = `${y}-${m}-${d}`;
+            return !workingDates.has(dateStr);
+        }
+        ];
+        config.onDayCreate = function (dObj, dStr, fp, dayElem) {
+            const y = dayElem.dateObj.getFullYear();
+            const m = String(dayElem.dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dayElem.dateObj.getDate()).padStart(2, '0');
+            const dateStr = `${y}-${m}-${d}`;
+            if (workingDates.has(dateStr)) {
+                dayElem.classList.add('day-working');
+            }
+        };
+        {% endif %}
+
+        {% if disable_mobile %}config.disableMobile = true;{% endif %}
+
+        flatpickr(inputEl, config);
+    });
+</script>

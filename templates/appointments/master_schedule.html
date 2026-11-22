@@ -11,9 +11,11 @@
     <div class="col-12 col-md-auto">
         <form method="get" action="" id="date-filter-form">
             <label for="date" class="form-label d-none d-md-block small mb-1">Выберите дату:</label>
-            <input type="date" name="date" id="date" class="form-control"
+            <input type="text" name="date" id="datepicker-master" class="form-control"
                 value="{{ raw_date_str|default:'' }}"
-                onchange="this.form.submit()">
+                placeholder="Выберите дату"
+                readonly>
+            {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-master" form_id="date-filter-form" default_date=raw_date_str disable_mobile=True %}
         </form>
     </div>
     <div class="col-12 col-md-auto d-flex justify-content-md-end justify-content-center">

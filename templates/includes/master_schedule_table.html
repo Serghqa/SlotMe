@@ -54,11 +54,12 @@
 
     <!-- Фильтры -->
     <div class="card-body border-bottom">
-        <form method="get" class="row g-2 align-items-end">
+        <form method="get" class="row g-2 align-items-end" id="exceptions-filter-form">
             <div class="col-sm-5 col-md-4">
-                <label for="date" class="form-label small fw-bold">Дата</label>
-                <input type="date" name="date" id="date" class="form-control"
-                       value="{{ selected_date }}">
+                <label for="datepicker-exceptions" class="form-label small fw-bold">Дата</label>
+                <input type="text" name="date" id="datepicker-exceptions" class="form-control"
+                       value="{{ selected_date }}" placeholder="Все даты" readonly>
+                {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-exceptions" form_id="exceptions-filter-form" default_date=selected_date %}
             </div>
             <div class="col-sm-5 col-md-4">
                 <label for="type" class="form-label small fw-bold">Статус</label>

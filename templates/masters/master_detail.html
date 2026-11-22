@@ -35,11 +35,9 @@
                 </select>
             </div>
             <div class="col-md-5">
-                <label for="date" class="form-label small fw-bold">Дата</label>
-                <input type="date" name="date" id="date" class="form-control"
-                    value="{{ raw_date_str|default:'' }}"
-                    min="{{ today|date:'Y-m-d' }}"
-                    onchange="this.form.submit()">
+                <label for="datepicker" class="form-label small fw-bold">Дата</label>
+                <input type="text" name="date" id="datepicker" class="form-control" value="{{ raw_date_str|default:'' }}" readonly>
+                {% include "includes/flatpickr_datepicker.html" with input_id="datepicker" form_id="booking-filter-form" default_date=raw_date_str min_date=today|date:"Y-m-d" max_date=max_date|date:"Y-m-d" working_dates_json=working_dates_json %}
             </div>
             <div class="col-md-2 d-flex align-items-end">
                 <button type="submit" class="btn btn-secondary w-100 d-md-none">Показать</button>

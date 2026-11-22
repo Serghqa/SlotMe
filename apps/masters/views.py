@@ -1,16 +1,16 @@
+import json
 from django.apps import apps
-from django.db.models import Count, Prefetch, Q
 from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.urls import reverse
-from datetime import datetime
+from datetime import datetime, timedelta
 from apps.core.decorators import master_required
 from apps.core.choices import WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url
 from apps.core.services import get_available_slots
 from apps.services.utils import get_available_services
 from .models import Master
-from .utils import get_available_masters
+from .utils import get_available_masters, get_working_dates
 
 
 Service = apps.get_model('services', 'Service')
@@ -64,6 +64,15 @@ def master_detail_view(request, master_id):
         if selected_date >= today:
             slots = get_available_slots(master, selected_date, selected_service)
 
+    BOOKING_HORIZON_DAYS = 15
+    max_date = today + timedelta(days=BOOKING_HORIZON_DAYS)
+
+    working_dates = get_working_dates(
+        master,
+        start_date=today,
+        days_ahead=BOOKING_HORIZON_DAYS,
+    )
+
     context = {
         'master': master,
         'services': services,
@@ -72,6 +81,10 @@ def master_detail_view(request, master_id):
         'slots': slots,
         'today': today,
         'raw_date_str': date_str,
+        'working_dates_json': json.dumps(working_dates),
+        'booking_horizon_days': BOOKING_HORIZON_DAYS,
+        'max_date': max_date,
+
     }
     return render(request, 'masters/master_detail.html', context)
 

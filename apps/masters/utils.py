@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.urls import reverse
-from datetime import time
+from datetime import time, timedelta
 from apps.core.utils import add_error
 from apps.services.utils import get_available_services
 
@@ -296,3 +296,35 @@ def get_available_masters(service=None):
         queryset = queryset.filter(Exists(provides_service))
 
     return queryset
+
+def get_working_dates(master, start_date=None, days_ahead=15):
+    """Возвращает список рабочих дат мастера в пределах горизонта."""
+    if start_date is None:
+        start_date = timezone.localdate()
+
+    end_date = start_date + timedelta(days=days_ahead - 1)
+
+    schedules = {
+        schedule.day_of_week: schedule
+        for schedule in master.schedule.filter(is_working=True)
+    }
+    exceptions = {
+        schedule_exc.date: schedule_exc
+        for schedule_exc in master.exceptions.filter(
+            date__gte=start_date,
+            date__lte=end_date,
+        )
+    }
+
+    working_dates = []
+    for offset in range(days_ahead):
+        day_check = start_date + timedelta(days=offset)
+        schedule_exception = exceptions.get(day_check)
+
+        if schedule_exception:
+            if schedule_exception.is_working:
+                working_dates.append(day_check.isoformat())
+        elif day_check.weekday() in schedules:
+            working_dates.append(day_check.isoformat())
+
+    return working_dates
