@@ -7,14 +7,25 @@ from .models import Appointment
 
 @admin.register(Appointment)
 class AppointmentAdmin(admin.ModelAdmin):
-    list_display = ('master', 'client', 'service', 'start_datetime', 'end_datetime', 'status', 'created_at')
-    list_filter = ('status', ('master', RelatedOnlyFieldListFilter))
-    search_fields = ('client__email', 'client__first_name', 'client__phone', 'master__user__email', 'master__user__first_name')
+    list_display = ('master', 'client_name_display', 'service', 'start_datetime', 'end_datetime', 'status', 'created_at')
+    list_filter = ('status', ('master', RelatedOnlyFieldListFilter),)
+    search_fields = (
+        'client__email', 'client__first_name', 'client__phone',
+        'guest_name', 'guest_phone',
+        'master__user__email', 'master__user__first_name'
+    )
     date_hierarchy = 'start_datetime'
     raw_id_fields = ('client', 'service')
 
     BASE_READONLY_FIELDS = {'end_datetime', 'created_at', 'cancelled_at'}
-    ALL_FIELDS = ['master', 'client', 'service', 'start_datetime', 'end_datetime', 'created_at', 'status', 'cancel_reason', 'cancelled_at']
+    ALL_FIELDS = [
+        'master', 'client', 'guest_name', 'guest_phone', 'service', 'start_datetime', 'end_datetime',
+        'created_at', 'status', 'cancel_reason', 'cancelled_at'
+    ]
+
+    @admin.display(description='Клиент')
+    def client_name_display(self, obj):
+        return obj.client_name_display
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -39,12 +50,16 @@ class AppointmentAdmin(admin.ModelAdmin):
         if StatusChoices.CANCELLED in obj.allowed_status_transitions:
             readonly_fields.discard('cancel_reason')  # Причина отмены доступна только для записей, которые можно отменить
 
+        if not obj.client_id:
+            readonly_fields.discard('guest_name')
+            readonly_fields.discard('guest_phone')
+
         return tuple(readonly_fields)
 
     def get_fields(self, request, obj=None):
         # При создании записи запрашиваем только необходимый минимум
         if not obj:
-            return ['master', 'client', 'service', 'start_datetime', 'status']
+            return ['master', 'client', 'guest_name', 'guest_phone', 'service', 'start_datetime', 'status']
 
         fields = self.ALL_FIELDS.copy()
 
@@ -53,6 +68,13 @@ class AppointmentAdmin(admin.ModelAdmin):
 
         if obj.status != StatusChoices.CANCELLED:
             fields.remove('cancelled_at')  # Дата отмены неактуальна для записей, которые не отменены
+
+        if not obj.client_id:
+            fields.remove('client')
+
+        else:
+            fields.remove('guest_name')
+            fields.remove('guest_phone')
 
         return fields
 

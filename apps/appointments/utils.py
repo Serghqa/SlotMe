@@ -14,13 +14,29 @@ class AppointmentValidationMixin:
         """
         errors = {}
 
-        if not all([self.master_id, self.service_id, self.client_id, self.start_datetime]):
+        guest_fields = [self.guest_name, self.guest_phone]
+        client_fields = [self.client_id]
+        base_fields = {self.master_id, self.service_id, self.start_datetime}
+
+        has_client = all(client_fields)
+        has_guest = any(guest_fields)
+
+        if has_client and has_guest:
+            raise ValidationError('Нельзя указать и клиента, и данные гостя одновременно.')
+
+        if not has_client and not has_guest:
+            raise ValidationError('Укажите клиента или данные гостя.')
+
+        if not all(base_fields):
             raise ValidationError('Заполните обязательные поля.')
 
         AppointmentModel = apps.get_model('appointments', 'Appointment')
 
         if not self.pk:
-            self._validate_user(errors)
+            if has_client:
+                self._validate_user(errors)
+            else:
+                self._validate_guest(errors)
             self._validate_master(errors)
             self._validate_service(errors)
             self._validate_master_service(errors)
@@ -29,10 +45,18 @@ class AppointmentValidationMixin:
             if 'start_datetime' not in errors:
                 self._validate_master_time_availability(errors, AppointmentModel)
         else:
+            if has_guest:
+                self._validate_guest(errors)
             self._validate_status_update(errors, AppointmentModel)
 
         if errors:
             raise ValidationError(errors)
+
+    def _validate_guest(self, errors):
+        if not self.guest_name:
+            add_error(errors, 'guest_name', 'Укажите имя гостя.')
+        if not self.guest_phone:
+            add_error(errors, 'guest_phone', 'Укажите телефон гостя.')
 
     def _validate_user(self, errors):
         """

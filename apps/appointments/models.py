@@ -1,6 +1,8 @@
 from django.db import models
+from django.db.models import Q
 from django.conf import settings
 from django.utils import timezone
+from phonenumber_field.modelfields import PhoneNumberField
 from apps.core.choices import StatusChoices
 from .utils import AppointmentValidationMixin
 
@@ -10,7 +12,18 @@ class Appointment(AppointmentValidationMixin, models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='appointments',
-        verbose_name='Клиент'
+        verbose_name='Клиент',
+        null=True,
+        blank=True
+    )
+    guest_name = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name='Имя гостя'
+    )
+    guest_phone = PhoneNumberField(
+        blank=True,
+        verbose_name='Телефон гостя'
     )
     master = models.ForeignKey(
         'masters.Master',
@@ -43,10 +56,18 @@ class Appointment(AppointmentValidationMixin, models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['master', 'start_datetime'],
-                condition=~models.Q(status=StatusChoices.CANCELLED),
+                condition=~Q(status=StatusChoices.CANCELLED),
                 name='unique_active_booking',
                 violation_error_message='Мастер уже занят в это время'
-            )
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(client__isnull=False, guest_name='', guest_phone='') |
+                    Q(client__isnull=True, guest_name__gt='', guest_phone__gt='')
+                ),
+                name='appointment_client_or_guest',
+                violation_error_message='Для записи зарегистрированного пользователя нужно выбрать его из списка, а для записи гостя введите его имя и телефон.'
+            ),
         ]
         indexes = [
             models.Index(fields=['master', 'start_datetime']),
@@ -73,6 +94,18 @@ class Appointment(AppointmentValidationMixin, models.Model):
         """Автоматически устанавливает end_datetime на основе start_datetime и длительности услуги."""
         if self.is_booked and self.service_id and self.start_datetime and not self.end_datetime:
             self.end_datetime = self.start_datetime + self.service.duration
+
+    @property
+    def client_name_display(self):
+        if self.client:
+            return self.client.name_display
+        return self.guest_name or 'Гость'
+
+    @property
+    def client_phone_display(self):
+        if self.client:
+            return self.client.phone_display
+        return self.guest_phone.as_national if self.guest_phone else '-'
 
     @property
     def is_booked(self):
