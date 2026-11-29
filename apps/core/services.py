@@ -14,7 +14,7 @@ Service = apps.get_model('services', 'Service')
 SLOT_STEP = 30
 
 
-def get_available_slots(master: Master, target_date: date, service: Service) -> List[time]:
+def get_available_slots(master: Master, target_date: date, service: Service) -> tuple[str | None, List[time]]:
     """
     Возвращает список объектов datetime.time — доступное время начала услуги
     для конкретного мастера на конкретную дату.
@@ -23,7 +23,7 @@ def get_available_slots(master: Master, target_date: date, service: Service) -> 
     exception = ScheduleException.objects.filter(master=master, date=target_date).first()
     if exception:
         if not exception.is_working:
-            return []
+            return 'У мастера выходной в этот день.', []
         start_time = exception.start_time
         end_time = exception.end_time
     else:
@@ -34,12 +34,12 @@ def get_available_slots(master: Master, target_date: date, service: Service) -> 
             is_working=True
         ).first()
         if not schedule:
-            return []
+            return 'В этот день у мастера выходной.', []
         start_time = schedule.start_time
         end_time = schedule.end_time
 
     if not start_time or not end_time:
-        return []
+        return 'Не выбрана дата или время.', []
 
     # 3. Получаем занятые интервалы
     busy_queryset = Appointment.objects.filter(
@@ -77,7 +77,7 @@ def get_available_slots(master: Master, target_date: date, service: Service) -> 
             slots.append(current.time())
         current += step
 
-    return slots
+    return None, slots
 
 
 def _is_overlapping(

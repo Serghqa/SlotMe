@@ -4,6 +4,7 @@ from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.urls import reverse
 from datetime import datetime, timedelta
+from apps.appointments.forms import GuestBookingForm
 from apps.core.decorators import master_required
 from apps.core.choices import WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url
@@ -62,7 +63,7 @@ def master_detail_view(request, master_id):
     today = timezone.localdate()
     if selected_service:
         if selected_date >= today:
-            slots = get_available_slots(master, selected_date, selected_service)
+            _, slots = get_available_slots(master, selected_date, selected_service)
 
     BOOKING_HORIZON_DAYS = 15
     max_date = today + timedelta(days=BOOKING_HORIZON_DAYS)
@@ -84,7 +85,6 @@ def master_detail_view(request, master_id):
         'working_dates_json': json.dumps(working_dates),
         'booking_horizon_days': BOOKING_HORIZON_DAYS,
         'max_date': max_date,
-
     }
     return render(request, 'masters/master_detail.html', context)
 

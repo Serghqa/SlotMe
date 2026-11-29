@@ -9,7 +9,7 @@
             <h2 class="mb-4 text-center fw-bold">Регистрация</h2>
             <form method="post" novalidate>
                 {% csrf_token %}
-                {% include "includes/user_form_fields.html" %}
+                {% include "includes/form_fields.html" %}
                 <div class="form-check mt-3">
                     <input type="checkbox" class="form-check-input" id="agree" name="agree" required>
                     <label class="form-check-label small" for="agree">

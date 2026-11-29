@@ -1,6 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
-from apps.users.forms import BootstrapFormMixin
+from apps.users.utils import BootstrapFormMixin
 from .models import ScheduleException
 
 class ScheduleExceptionForm(BootstrapFormMixin, forms.ModelForm):

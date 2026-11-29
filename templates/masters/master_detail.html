@@ -63,7 +63,8 @@
                                 {{ slot|time:'H:i' }}
                             </button>
                         {% else %}
-                            <a href="{% url 'users:login' %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline-primary px-3 py-2">
+                            <a href="{% url 'appointments:guest_book' master.id %}?service_id={{ selected_service.id }}&date={{ selected_date|date:'Y-m-d' }}&time={{ slot|time:'H:i' }}"
+                                class="btn btn-outline-primary px-3 py-2">
                                 {{ slot|time:'H:i' }}
                             </a>
                         {% endif %}
@@ -136,5 +137,4 @@
         }
     });
 </script>
-
 {% endblock content %}
