@@ -13,6 +13,7 @@
             <form method="post" novalidate>
                 {% csrf_token %}
                 {% include "includes/form_fields.html" %}
+                {% include "includes/flatpickr_datepicker.html" with input_id="id_date" disable_mobile=True %}
                 <div class="d-flex gap-2 mt-3">
                     <button type="submit" class="btn btn-primary flex-grow-1 py-2">Сохранить</button>
                     <a href="{{ to_schedule_url }}" class="btn btn-outline-secondary py-2">Отмена</a>

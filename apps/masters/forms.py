@@ -8,7 +8,7 @@ class ScheduleExceptionForm(BootstrapFormMixin, forms.ModelForm):
         model = ScheduleException
         fields = ('date', 'is_working', 'start_time', 'end_time', 'reason')
         widgets = {
-            'date': forms.DateInput(attrs={'type': 'date'}),
+            'date': forms.DateInput(attrs={'class': 'form-control', 'readonly': True}, format='%Y-%m-%d'),
             'start_time': forms.TimeInput(attrs={'type': 'time'}),
             'end_time': forms.TimeInput(attrs={'type': 'time'}),
         }
