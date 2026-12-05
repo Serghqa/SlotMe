@@ -6,7 +6,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
 from datetime import datetime, timedelta
-from apps.core.decorators import master_required
+from apps.core.decorators import master_required, guest_only
 from apps.core.utils import get_paginated_page, get_url_with_params, get_next_url
 from apps.core.choices import StatusChoices
 from apps.services.utils import get_available_services
@@ -213,6 +213,7 @@ def master_schedule_view(request):
     return render(request, 'appointments/master_schedule.html', context)
 
 
+@guest_only
 def guest_book_view(request, master_id):
     """Представление записи гостя."""
 

@@ -40,3 +40,13 @@ def client_required(view_func):
             raise PermissionDenied('Доступ только для клиентов')
         return view_func(request, *args, **kwargs)
     return _wrapped_view
+
+
+def guest_only(view_func):
+    """Разрешает только анонимам (неавторизованным)."""
+    @wraps(view_func)
+    def _wrapped_view(request, *args, **kwargs):
+        if request.user.is_authenticated:
+            raise PermissionDenied('Страница только для гостей.')
+        return view_func(request, *args, **kwargs)
+    return _wrapped_view
