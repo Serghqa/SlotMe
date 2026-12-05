@@ -296,6 +296,7 @@ def guest_book_view(request, master_id):
         'time': time_str,
         'start_datetime': start_datetime,
         'form': form,
-        'to_master_detail_url': to_master_detail_url
+        'to_master_detail_url': to_master_detail_url,
+        'next_url': to_master_detail_url
     }
     return render(request, 'appointments/guest_booking.html', context)
