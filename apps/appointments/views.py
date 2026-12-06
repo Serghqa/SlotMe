@@ -1,18 +1,17 @@
 from django.apps import apps
-from django.db import DatabaseError, IntegrityError
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 from datetime import datetime, timedelta
 from apps.core.decorators import master_required, guest_only
-from apps.core.utils import get_paginated_page, get_url_with_params, get_next_url
+from apps.core.utils import get_paginated_page, get_next_url
 from apps.core.choices import StatusChoices
-from apps.services.utils import get_available_services
 from .forms import GuestBookingForm
 from .models import Appointment
-from .services import get_params_for_book, validate_params_for_book, set_start_datetime, create_appointment
+from .services import create_appointment, prepare_booking_context
 
 
 Master = apps.get_model('masters', 'Master')
@@ -20,82 +19,44 @@ ScheduleException = apps.get_model('masters', 'ScheduleException')
 
 
 @login_required
+@require_POST
 def book_appointment_view(request, master_id):
     """
     Представление для записи на приём к мастеру.
     """
-    url_kwargs = {'master_id': master_id}
-    service_id, date_str, time_str = get_params_for_book(request.POST)
-
-    redirect_url = get_url_with_params(
-        viewname='masters:master_detail',
-        url_kwargs=url_kwargs,
-        service_id=service_id,
-        date=date_str,
-    )
-
-    if request.method != 'POST':
+    errors, context, redirect_url = prepare_booking_context(request, master_id)
+    if errors:
+        for error in errors:
+            messages.error(request, error)
         return redirect(redirect_url)
 
     if not request.user.is_client:
         messages.error(request, 'Только клиенты могут записываться на приём.')
         return redirect(redirect_url)
 
-    errors = validate_params_for_book(service_id, date_str, time_str)
-    if errors:
-        for error in errors:
-            messages.error(request, error)
+    master = context.get('master')
+    service = context.get('service')
+    start_datetime=context.get('start_datetime')
 
-        return redirect(redirect_url)
-
-    # Собираем datetime
-    try:
-        start_datetime = set_start_datetime(date_str, time_str)
-    except ValueError:
-        messages.error(request, 'Неверный формат даты или времени.')
-        return redirect(redirect_url)
-
-    # Проверка: не в прошлом
-    if start_datetime < timezone.now():
-        messages.error(request, 'Нельзя записаться на прошедшее время.')
-        return redirect(redirect_url)
-
-    master = get_object_or_404(
-        Master,
-        id=master_id,
-        is_active=True,
-        user__is_active=True
+    _, error = create_appointment(
+        client=request.user,
+        master=master,
+        service=service,
+        start_datetime=start_datetime
     )
-    service = get_object_or_404(
-        get_available_services(master, with_category=False),
-        id=service_id
-    )
-
-    try:
-        _, error = create_appointment(
-            client=request.user,
-            master=master,
-            service=service,
-            start_datetime=start_datetime
-        )
-
-    except IntegrityError:
-        error = 'Это время только что заняли. Попробуйте другое.'
-
-    except DatabaseError:
-        error = 'Ошибка базы данных. Попробуйте позже.'
 
     if error:
-        messages.error(request, 'Неудалось записаться на услугу.')
+        messages.error(request, 'Не удалось записаться на услугу.')
         messages.error(request, error)
         return redirect(redirect_url)
 
-    messages.success(
-        request,
-        f"Вы записаны к {master.user.name_display} "
-        f"на {start_datetime:%d.%m.%Y} в {start_datetime:%H:%M}."
-    )
-    return redirect('appointments:client_appointments')
+    else:
+        messages.success(
+            request,
+            f"Вы записаны к {master.user.name_display} "
+            f"на {start_datetime:%d.%m.%Y} в {start_datetime:%H:%M}."
+        )
+        return redirect('appointments:client_appointments')
 
 
 @login_required
@@ -216,87 +177,41 @@ def master_schedule_view(request):
 @guest_only
 def guest_book_view(request, master_id):
     """Представление записи гостя."""
-
-    url_kwargs = {'master_id': master_id}
-
-    source = request.POST if request.method == 'POST' else request.GET
-    service_id, date_str, time_str = get_params_for_book(source)
-
-    to_master_detail_url = get_url_with_params(
-        viewname='masters:master_detail',
-        url_kwargs=url_kwargs,
-        service_id=service_id,
-        date=date_str,
-    )
-
-    errors = validate_params_for_book(service_id, date_str, time_str)
-
+    errors, context, redirect_url = prepare_booking_context(request, master_id)
     if errors:
         for error in errors:
             messages.error(request, error)
+        return redirect(redirect_url)
 
-        return redirect(to_master_detail_url)
+    form = GuestBookingForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        master = context.get('master')
+        service = context.get('service')
+        start_datetime = context.get('start_datetime')
+        guest_name = form.cleaned_data.get('guest_name', '')
+        guest_phone = form.cleaned_data.get('guest_phone', '')
 
-    # Собираем datetime
-    try:
-        start_datetime = set_start_datetime(date_str, time_str)
-    except ValueError:
-        messages.error(request, 'Неверный формат даты или времени.')
-        return redirect(to_master_detail_url)
+        _, error = create_appointment(
+            master=master,
+            service=service,
+            start_datetime=start_datetime,
+            guest_name=guest_name,
+            guest_phone=guest_phone,
+        )
+        if error:
+            messages.error(request, 'Не удалось записаться на услугу.')
+            messages.error(request, error)
+            return redirect(redirect_url)
 
-    # Проверка: не в прошлом
-    if start_datetime < timezone.now():
-        messages.error(request, 'Нельзя записаться на прошедшее время.')
-        return redirect(to_master_detail_url)
+        else:
+            messages.success(
+                request,
+                f"Вы записаны к {master.user.name_display} "
+                f"на {start_datetime:%d.%m.%Y} в {start_datetime:%H:%M}."
+            )
+            return redirect('home')
 
-    master = get_object_or_404(Master, id=master_id, is_active=True, user__is_active=True)
-
-    service = get_object_or_404(
-        get_available_services(master, with_category=False),
-        id=service_id
-    )
-
-    form = GuestBookingForm(request.POST) if request.method == 'POST' else GuestBookingForm()
-    # Форма
-    if request.method == 'POST':
-        if form.is_valid():
-            try:
-                _, error = create_appointment(
-                    master=master,
-                    service=service,
-                    start_datetime=start_datetime,
-                    guest_name=form.cleaned_data['guest_name'],
-                    guest_phone=form.cleaned_data['guest_phone'],
-                )
-
-            except IntegrityError:
-                error = 'Это время только что заняли. Попробуйте другое.'
-
-            except DatabaseError:
-                error = 'Ошибка базы данных. Попробуйте позже.'
-
-            if error:
-                messages.error(request, 'Неудалось записаться на услугу.')
-                messages.error(request, error)
-
-                return redirect(to_master_detail_url)
-
-            else:
-                messages.success(
-                    request,
-                    f"Вы записаны к {master.user.name_display} "
-                    f"на {start_datetime:%d.%m.%Y} в {start_datetime:%H:%M}. "
-                )
-                return redirect('home')
-
-    context = {
-        'master': master,
-        'service': service,
-        'date': date_str,
-        'time': time_str,
-        'start_datetime': start_datetime,
-        'form': form,
-        'to_master_detail_url': to_master_detail_url,
-        'next_url': to_master_detail_url
-    }
+    context['form'] = form
+    context['submit_text'] = 'Записаться'
+    context['form_action'] = reverse('appointments:guest_book', args=[master_id])
     return render(request, 'appointments/guest_booking.html', context)

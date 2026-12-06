@@ -8,8 +8,10 @@ from django.views.decorators.http import require_POST
 from django.urls import reverse
 from django.utils import timezone
 from datetime import datetime
+from apps.appointments.services import prepare_booking_context, create_appointment
+from apps.appointments.forms import GuestBookingForm
 from apps.core.choices import StatusChoices, WeekdaysChoices
-from apps.core.utils import get_paginated_page, get_next_url
+from apps.core.utils import get_paginated_page, get_next_url, get_url_with_params
 from apps.masters.forms import ScheduleExceptionForm
 from apps.services.utils import get_available_services, filter_by_category_slug
 
@@ -312,3 +314,53 @@ def delete_schedule_exception_view(request, master_id, exception_id):
         'to_schedule_url': to_schedule_url,
     }
     return render(request, 'admin_panel/schedule_exception_delete.html', context)
+
+
+@admin_required
+def admin_guest_book_view(request, master_id):
+    """Представление записи клиента администратором."""
+    errors, context, redirect_url = prepare_booking_context(request, master_id)
+    if errors:
+        for error in errors:
+            messages.error(request, error)
+        return redirect(redirect_url)
+
+    form = GuestBookingForm(request.POST or None)
+
+    if request.method == 'POST' and form.is_valid():
+        master = context.get('master')
+        service = context.get('service')
+        start_datetime = context.get('start_datetime')
+        guest_name = form.cleaned_data.get('guest_name', '')
+        guest_phone = form.cleaned_data.get('guest_phone', '')
+
+        _, error = create_appointment(
+            master=master,
+            service=service,
+            start_datetime=start_datetime,
+            guest_name=guest_name,
+            guest_phone=guest_phone,
+        )
+        if error:
+            messages.error(request, 'Не удалось записаться на услугу.')
+            messages.error(request, error)
+            return redirect(redirect_url)
+
+        else:
+            messages.success(
+                request,
+                f"Клиент записан к {master.user.name_display} "
+                f"на {start_datetime:%d.%m.%Y} в {start_datetime:%H:%M}."
+            )
+
+            return redirect(
+                get_url_with_params(
+                    viewname='admin_panel:appointment_list',
+                    master_id=master_id
+                )
+            )
+
+    context['form'] = form
+    context['submit_text'] = 'Записать'
+    context['form_action'] = reverse('admin_panel:guest_book', args=[master_id])
+    return render(request, 'appointments/guest_booking.html', context)

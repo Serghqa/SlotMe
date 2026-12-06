@@ -72,7 +72,7 @@
                         <td class="text-muted">#{{ appointment.id }}</td>
                         <td>{{ appointment.start_datetime|date:"d.m.Y" }}</td>
                         <td>{{ appointment.start_datetime|date:"H:i" }}-{{ appointment.end_datetime|date:"H:i" }}</td>
-                        <td>{{ appointment.client.name_display }}</td>
+                        <td>{{ appointment.client_name_display }}</td>
                         <td>{{ appointment.master.user.name_display }}</td>
                         <td>{{ appointment.service.name }}</td>
                         <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>

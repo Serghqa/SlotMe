@@ -43,30 +43,47 @@
                 <button type="submit" class="btn btn-secondary w-100 d-md-none">Показать</button>
             </div>
         </form>
+        {% if user.is_master %}
+            <div class="alert alert-warning">
+                <i class="bi bi-exclamation-triangle"></i>
+                Вы вошли как <strong>мастер</strong>. Записаться на приём нельзя.
+                Используйте <strong>аккаунт клиента</strong> для записи.
+            </div>
+        {% endif %}
         <!-- Свободные слоты -->
         {% if selected_date and selected_service %}
             <h5 class="mb-2">Свободное время на {{ selected_date|date:"d.m.Y" }}</h5>
             <p class="text-muted small mb-3">
                 {{ selected_service.name }} — <span class="fw-bold text-primary">{{ selected_service.price_display }}</span>
             </p>
-
             {% if slots %}
                 <div class="d-flex flex-wrap gap-2">
                     {% for slot in slots %}
-                        {% if user.is_authenticated %}
-                            <button type="button"
-                                class="btn btn-outline-primary px-3 py-2"
-                                data-bs-toggle="modal"
-                                data-bs-target="#bookingActionModal"
-                                data-text="Вы будете записаны на услугу {{ selected_service.name }} к мастеру {{ master.user.name_display }} на {{ selected_date|date:'d.m.Y' }} в {{ slot|time:'H:i' }}"
-                                data-slot-time="{{ slot|time:'H:i' }}">
-                                {{ slot|time:'H:i' }}
-                            </button>
-                        {% else %}
+                        {% if not user.is_authenticated %}
                             <a href="{% url 'appointments:guest_book' master.id %}?service_id={{ selected_service.id }}&date={{ selected_date|date:'Y-m-d' }}&time={{ slot|time:'H:i' }}"
                                 class="btn btn-outline-primary px-3 py-2">
                                 {{ slot|time:'H:i' }}
                             </a>
+                        {% else %}
+                            {% if user.is_client %}
+                                <button type="button"
+                                    class="btn btn-outline-primary px-3 py-2"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#bookingActionModal"
+                                    data-text="Вы будете записаны на услугу {{ selected_service.name }} к мастеру {{ master.user.name_display }} на {{ selected_date|date:'d.m.Y' }} в {{ slot|time:'H:i' }}"
+                                    data-slot-time="{{ slot|time:'H:i' }}">
+                                    {{ slot|time:'H:i' }}
+                                </button>
+                            {% elif user.is_staff %}
+                                <a href="{% url 'admin_panel:guest_book' master.id %}?service_id={{ selected_service.id }}&date={{ selected_date|date:'Y-m-d' }}&time={{ slot|time:'H:i' }}"
+                                    class="btn btn-outline-primary px-3 py-2">
+                                    {{ slot|time:'H:i' }}
+                                </a>
+                            {% elif user.is_master %}
+                                <button type="button" class="btn btn-outline-secondary px-3 py-2" disabled>
+                                    {{ slot|time:'H:i' }}
+                                </button>
+                            {% endif %}
                         {% endif %}
                     {% endfor %}
                 </div>
@@ -99,14 +116,6 @@
             <div class="modal-body" id="modal-action-text">
                 Подтвердите действие.
             </div>
-            {% if user.is_master or user.is_staff %}
-                <div class="alert alert-warning small mx-3 mb-0">
-                    <i class="bi bi-exclamation-triangle"></i>
-                    Вы вошли как <strong>{% if user.is_master %}мастер{% else %}администратор{% endif %}</strong>.
-                    Записаться на приём нельзя.
-                    Используйте <strong>аккаунт клиента</strong> для записи.
-                </div>
-            {% endif %}
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отменить</button>
                 <form method="post" action="{% url 'appointments:book' master.id %}" class="d-inline">
@@ -114,9 +123,7 @@
                     <input type="hidden" name="service_id" value="{{ selected_service.id }}">
                     <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
                     <input type="hidden" name="time" id="modal-slot-time" value="">
-                    <button type="submit" class="btn btn-primary" {% if user.is_master or user.is_staff %}disabled{% endif %}>
-                        Записаться
-                    </button>
+                    <button type="submit" class="btn btn-primary">Записаться</button>
                 </form>
             </div>
         </div>
@@ -132,7 +139,7 @@
                 // Кнопка, которая открыла модальное окно
                 const button = event.relatedTarget;
 
-                // Извлекаем время из атрибута data-slot-time
+                // Извлекаем время и текст
                 const slotTime = button.getAttribute('data-slot-time');
                 const bodyText = button.getAttribute('data-text');
                 // Находим элементы внутри модального окна

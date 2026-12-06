@@ -1,29 +1,39 @@
 {% extends "base.html" %}
 
-{% block title %}Запись к мастеру — SlotMe{% endblock title %}
+{% block title %}Запись гостя к мастеру — SlotMe{% endblock title %}
 
 {% block content %}
 <div class="row justify-content-center my-5">
     <div class="col-md-6 col-lg-5">
         <div class="card shadow-sm p-4">
             <h2 class="mb-3 text-center fw-bold">Запись к мастеру</h2>
-            <div class="alert alert-info small py-2 mb-3">
-                <i class="bi bi-info-circle"></i>Вы записываетесь <strong>как гость</strong>.
-                <a href="{% url 'users:login' %}?next={{ next_url|urlencode }}">Войдите</a> чтобы видеть запись в личном кабинете.
-            </div>
+            {% if not user.is_authenticated %}
+                <div class="alert alert-info small py-2 mb-3">
+                    <i class="bi bi-info-circle"></i>
+                    Вы записываетесь <strong>как гость</strong>.
+                    <a href="{% url 'users:login' %}?next={{ next_url|urlencode }}">Войдите</a>,
+                    чтобы видеть запись в личном кабинете.
+                </div>
+            {% else %}
+                {% if user.is_staff %}
+                    <div class="alert alert-info small py-2 mb-3">
+                        <i class="bi bi-info-circle"></i>
+                        Для записи гостя введите необходимые данные.
+                    </div>
+                {% endif %}
+            {% endif %}
             <p class="text-muted small text-center mb-4">
                 {{ master.user.name_display }} — {{ service.name }}<br>
                 {{ start_datetime|date:"d.m.Y" }} в {{ start_datetime|time:"H:i" }}
             </p>
-
-            <form method="post" action="{% url 'appointments:guest_book' master.id %}" novalidate>
+            <form method="post" action="{{ form_action }}" novalidate>
                 {% csrf_token %}
                 <input type="hidden" name="service_id" value="{{ service.id }}">
                 <input type="hidden" name="date" value="{{ date }}">
                 <input type="hidden" name="time" value="{{ time }}">
                 {% include "includes/form_fields.html" %}
                 <div class="d-flex gap-2">
-                    <button type="submit" class="btn btn-primary flex-grow-1">Записаться</button>
+                    <button type="submit" class="btn btn-primary flex-grow-1">{{ submit_text }}</button>
                     <a href="{{ to_master_detail_url }}" class="btn btn-outline-secondary">Отмена</a>
                 </div>
             </form>

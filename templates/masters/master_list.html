@@ -66,7 +66,11 @@
 
                         <div class="mt-auto pt-3 border-top">
                             <a href="{% url 'masters:master_detail' master.id %}{% if selected_service %}?service_id={{ selected_service.id }}{% endif %}" class="btn btn-primary w-100">
-                                Записаться
+                                {% if user.is_staff %}
+                                    Записать
+                                {% else %}
+                                    Записаться
+                                {% endif %}
                             </a>
                         </div>
                     </div>

@@ -1,10 +1,13 @@
 from django.apps import apps
-from django.db import transaction
+from django.db import transaction, DatabaseError, IntegrityError
 from django.http import QueryDict
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from datetime import datetime
 from apps.core.choices import StatusChoices
 from apps.core.services import get_available_slots
+from apps.core.utils import get_url_with_params
+from apps.services.utils import get_available_services
 
 
 Appointment = apps.get_model('appointments', 'Appointment')
@@ -46,36 +49,113 @@ def create_appointment(
     master, service, start_datetime,
     client=None, guest_name='', guest_phone=''
 ) -> tuple:
-    """Создаёт запись с проверками. Возвращает tuple[Appointment | None, str | None]."""
-    with transaction.atomic():
-        Master.objects.select_for_update().get(pk=master.pk)
-        error, available = get_available_slots(master, start_datetime.date(), service)
+    """
+    Создаёт запись с проверками (транзакция, select_for_update, слоты, пересечения).
 
-        if error:
-            return None, error
+    Args:
+        master: экземпляр Master.
+        service: экземпляр Service.
+        start_datetime: aware datetime начала записи.
+        client: экземпляр User (для зарегистрированного клиента) или None.
+        guest_name: имя гостя (для гостевой записи).
+        guest_phone: телефон гостя (для гостевой записи).
 
-        if start_datetime.time() not in available:
-            return None, 'Это время недоступно для записи.'
+    Returns:
+        tuple[Appointment | None, str | None]:
+        - (appointment, None) — при успехе.
+        - (None, error_message) — при ошибке.
+    """
+    try:
+        with transaction.atomic():
+            Master.objects.select_for_update().get(pk=master.pk)
+            error, available = get_available_slots(master, start_datetime.date(), service)
 
-        end_datetime = start_datetime + service.duration
+            if error:
+                return None, error
 
-        overlapping = Appointment.objects.filter(
-            master=master,
-            start_datetime__lt=end_datetime,
-            end_datetime__gt=start_datetime,
-            status=StatusChoices.BOOKED
-        ).exists()
+            if start_datetime.time() not in available:
+                return None, 'Это время недоступно для записи.'
 
-        if not overlapping:
-            # Создаём запись
-            appointment = Appointment.objects.create(
-                client=client,
+            end_datetime = start_datetime + service.duration
+
+            overlapping = Appointment.objects.filter(
                 master=master,
-                service=service,
-                start_datetime=start_datetime,
-                guest_name=guest_name,
-                guest_phone=guest_phone
-            )
-            return appointment, None
+                start_datetime__lt=end_datetime,
+                end_datetime__gt=start_datetime,
+                status=StatusChoices.BOOKED
+            ).exists()
 
+            if not overlapping:
+                # Создаём запись
+                appointment = Appointment.objects.create(
+                    client=client,
+                    master=master,
+                    service=service,
+                    start_datetime=start_datetime,
+                    guest_name=guest_name,
+                    guest_phone=guest_phone
+                )
+                return appointment, None
+
+            return None, 'Это время только что заняли. Попробуйте другое.'
+    except IntegrityError:
         return None, 'Это время только что заняли. Попробуйте другое.'
+
+    except DatabaseError:
+        return None, 'Ошибка базы данных. Попробуйте позже.'
+
+
+def prepare_booking_context(request, master_id, viewname='masters:master_detail'):
+    """
+    Общая валидация параметров записи и получение объектов (мастер, услуга).
+
+    Читает service_id / date / time из request.POST (если POST) или request.GET.
+    Проверяет обязательные параметры, формат даты/времени, «не в прошлом».
+    Если ошибки — возвращает их списком, context пустой, redirect_url — fallback.
+
+    Возвращает:
+        tuple[list[str], dict, str]:
+        - errors: список строк ошибок (пусто — если всё ок).
+        - context: dict с master, service, date, time, start_datetime,
+          to_master_detail_url, next_url (пусто — если ошибки).
+        - redirect_url: URL для редиректа (fallback, всегда).
+    """
+    data = {}
+    url_kwargs = {'master_id': master_id}
+    source = request.POST if request.method == 'POST' else request.GET
+    service_id, date_str, time_str = get_params_for_book(source)
+
+    redirect_url = get_url_with_params(
+        viewname=viewname,
+        url_kwargs=url_kwargs,
+        service_id=service_id,
+        date=date_str,
+    )
+
+    errors = validate_params_for_book(service_id, date_str, time_str)
+    if errors:
+        return errors, data, redirect_url
+
+    try:
+        start_datetime = set_start_datetime(date_str, time_str)
+    except ValueError:
+       return ['Неверный формат даты или времени.'], data, redirect_url
+
+    if start_datetime < timezone.now():
+        return ['Нельзя записаться на прошедшее время.'], data, redirect_url
+
+    master = get_object_or_404(Master, id=master_id, is_active=True, user__is_active=True)
+    service = get_object_or_404(
+        get_available_services(master, with_category=False), id=service_id
+    )
+
+    data = {
+        'master': master,
+        'service': service,
+        'date': date_str,
+        'time': time_str,
+        'start_datetime': start_datetime,
+        'to_master_detail_url': redirect_url,
+        'next_url': redirect_url,
+    }
+    return [], data, redirect_url

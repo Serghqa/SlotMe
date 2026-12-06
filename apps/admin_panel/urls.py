@@ -14,4 +14,5 @@ urlpatterns = [
     path('appointment/<int:appointment_id>/cancel/', views.cancel_appointment_view, name='appointment_cancel'),
     path('master/<int:master_id>/schedule_exceptions/add/', views.create_schedule_exception_view, name='schedule_exception_add'),
     path('master/<int:master_id>/schedule/exception/<int:exception_id>/delete/', views.delete_schedule_exception_view, name='schedule_exception_delete'),
+    path('guest/book/<int:master_id>/', views.admin_guest_book_view, name='guest_book'),
 ]
