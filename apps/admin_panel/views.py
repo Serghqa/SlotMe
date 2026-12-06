@@ -51,7 +51,6 @@ def services_by_master_view(request, master_id):
 
     category_slug = request.GET.get('category')
 
-    # services_queryset = master.services.filter(is_active=True)
     services_queryset = get_available_services(master)
     services_queryset, categories, selected_category = \
         filter_by_category_slug(services_queryset, category_slug)

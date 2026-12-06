@@ -284,11 +284,15 @@ def get_available_masters(service=None):
         'services',
         queryset=get_available_services(with_category=False),
     )
+    # Мастера только с активными услугами (хотя бы одна)
+    has_active_services = get_available_services(with_category=False)\
+        .filter(masters=OuterRef('pk'))
 
     queryset = Master.objects.filter(is_active=True, user__is_active=True)\
-        .annotate(active_services_count=Count('services', filter=Q(services__is_active=True, services__category__is_active=True)))\
-            .prefetch_related(active_services_prefetch)\
-                .order_by('user__first_name')
+        .filter(Exists(has_active_services))\
+            .annotate(active_services_count=Count('services', filter=Q(services__is_active=True, services__category__is_active=True)))\
+                .prefetch_related(active_services_prefetch)\
+                    .order_by('user__first_name')
 
 
     if service is not None:

@@ -4,7 +4,6 @@ from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.urls import reverse
 from datetime import datetime, timedelta
-from apps.appointments.forms import GuestBookingForm
 from apps.core.decorators import master_required
 from apps.core.choices import WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url
