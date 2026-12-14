@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load url_tags %}
+
+{% block title %}Пользователь — SlotMe{% endblock title %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        {% if not user_obj %}Гость: {{ guest_name }}{% else %}Пользователь: {{ user_obj.name_display }}{% endif %}
+    </h2>
+    {% include "includes/back_button.html" %}
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <ul class="list-unstyled mb-0">
+            {% if not user_obj %}
+                <li><strong>Имя:</strong> {{ guest_name }}</li>
+                <li><strong>Телефон:</strong> {{ guest_phone.as_national }}</li>
+            {% else %}
+                <li><strong>Имя:</strong> {{ user_obj.name_display }}</li>
+                <li><strong>Телефон:</strong> {{ user_obj.phone_display }}</li>
+                <li><strong>Email:</strong> {{ user_obj.email }}</li>
+                <li><strong>Роль:</strong>
+                    {% if user_obj.is_master %}
+                        Мастер
+                    {% else %}
+                        Клиент
+                    {% endif %}
+                </li>
+                <li><strong>Активен:</strong> {% if user_obj.is_active %}Да{% else %}Нет{% endif %}</li>
+            {% endif %}
+        </ul>
+    </div>
+</div>
+
+{% if user_obj %}
+    {% if user_obj.is_master %}
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% nav_deeper 'admin_panel:master_schedule' user_obj.master_profile.id %}" class="btn btn-outline-primary">
+                <i class="bi bi-calendar-week"></i> График работы
+            </a>
+            <a href="{% nav_deeper 'admin_panel:master_services' user_obj.master_profile.id %}" class="btn btn-outline-primary">
+                <i class="bi bi-list-check"></i> Услуги
+            </a>
+            <a href="{% url 'admin_panel:appointment_list' %}?master_id={{ user_obj.master_profile.id }}" class="btn btn-outline-primary">
+                <i class="bi bi-journals"></i> Записи мастера
+            </a>
+        </div>
+    {% elif user_obj.is_client %}
+        <div class="card shadow-sm mt-4" id="client-appointments">
+            <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Записи клиента</h5>
+                <form method="get" action="" id="client-date-filter" class="d-flex align-items-end gap-2">
+                    <div>
+                        <label for="client-datepicker" class="form-label small fw-bold mb-0">Дата</label>
+                        <input type="text" name="date" id="client-datepicker"
+                               class="form-control form-control-sm"
+                               value="{{ selected_date|date:'Y-m-d' }}" readonly>
+                    </div>
+                    {% include "includes/flatpickr_datepicker.html" with input_id="client-datepicker" form_id="client-date-filter" default_date=selected_date|date:"Y-m-d" working_dates_json=appointment_dates_json only_highlight=True disable_mobile=True %}
+                </form>
+            </div>
+            {% if client_appointments %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Дата</th>
+                                <th>Время</th>
+                                <th>Мастер</th>
+                                <th>Услуга</th>
+                                <th>Стоимость</th>
+                                <th>Статус</th>
+                                <th class="col-actions">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for appointment in client_appointments %}
+                                <tr>
+                                    <td>{{ appointment.start_datetime|date:"d.m.Y" }}</td>
+                                    <td class="text-nowrap">
+                                        {{ appointment.start_datetime|date:"H:i" }}–{{ appointment.end_datetime|date:"H:i" }}
+                                    </td>
+                                    <td>{{ appointment.master.user.name_display }}</td>
+                                    <td>{{ appointment.service.name }}</td>
+                                    <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
+                                    <td>
+                                        {% include "includes/status_badge.html" with appointment=appointment %}
+                                    </td>
+                                    <td>
+                                        {% include "includes/appointment_actions.html" with appointment=appointment %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% render_pagination client_appointments %}
+            {% else %}
+                <div class="card-body text-muted">На {{ selected_date|date:"d.m.Y" }} записей нет.</div>
+            {% endif %}
+        </div>
+    {% endif %}
+{% endif %}
+{% include "includes/appointment_action_modal.html" %}
+{% endblock content %}

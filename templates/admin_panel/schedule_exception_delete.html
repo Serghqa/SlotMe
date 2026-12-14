@@ -33,7 +33,7 @@
                 {% csrf_token %}
                 <div class="d-flex gap-2 mt-3">
                     <button type="submit" class="btn btn-danger flex-grow-1 py-2">Удалить</button>
-                    <a href="{{ to_schedule_url }}" class="btn btn-outline-secondary py-2">Отмена</a>
+                    <a href="{{ return_url }}" class="btn btn-outline-secondary py-2">{{ return_url_label }}</a>
                 </div>
             </form>
         </div>

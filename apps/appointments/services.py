@@ -116,8 +116,7 @@ def prepare_booking_context(request, master_id, viewname='masters:master_detail'
     Возвращает:
         tuple[list[str], dict, str]:
         - errors: список строк ошибок (пусто — если всё ок).
-        - context: dict с master, service, date, time, start_datetime,
-          to_master_detail_url, next_url (пусто — если ошибки).
+        - context: dict с master, service, date, time, start_datetime.
         - redirect_url: URL для редиректа (fallback, всегда).
     """
     data = {}
@@ -155,7 +154,5 @@ def prepare_booking_context(request, master_id, viewname='masters:master_detail'
         'date': date_str,
         'time': time_str,
         'start_datetime': start_datetime,
-        'to_master_detail_url': redirect_url,
-        'next_url': redirect_url,
     }
     return [], data, redirect_url

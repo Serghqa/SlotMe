@@ -1,11 +1,13 @@
+{% load url_tags %}
+
 {% if categories %}
     <div class="mb-4 d-flex flex-wrap gap-2">
-        <a href="{{ request.path }}"
+        <a href="?{% param_replace category='' %}"
            class="btn btn-sm {% if not selected_category %}btn-primary{% else %}btn-outline-secondary{% endif %}">
             Все
         </a>
         {% for category in categories %}
-            <a href="?category={{ category.slug }}"
+            <a href="?{% param_replace category=category.slug %}"
                class="btn btn-sm {% if selected_category == category %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                 {{ category.name }}
             </a>

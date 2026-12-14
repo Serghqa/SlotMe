@@ -1,3 +1,4 @@
+import json
 from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -7,8 +8,9 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from datetime import datetime, timedelta
 from apps.core.decorators import master_required, guest_only
-from apps.core.utils import get_paginated_page, get_next_url
+from apps.core.utils import get_paginated_page, get_next_url, get_return_url_and_label
 from apps.core.choices import StatusChoices
+from apps.masters.utils import get_working_dates
 from .forms import GuestBookingForm
 from .models import Appointment
 from .services import create_appointment, prepare_booking_context
@@ -16,6 +18,9 @@ from .services import create_appointment, prepare_booking_context
 
 Master = apps.get_model('masters', 'Master')
 ScheduleException = apps.get_model('masters', 'ScheduleException')
+
+WORKING_DAYS_HORIZON = 30
+WORKING_DAYS_LOOKBACK = 180
 
 
 @login_required
@@ -107,11 +112,15 @@ def client_cancel_appointment_view(request, appointment_id):
         id=appointment_id,
         client=request.user,
     )
-    to_appointments_url = get_next_url(request, reverse('appointments:client_appointments'))
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        default_url=reverse('appointments:client_appointments')
+    )
+    next_url = get_next_url(request, return_url)
 
     if not appointment.can_be_cancelled:
         messages.error(request, 'Эту запись нельзя отменить.')
-        return redirect(to_appointments_url)
+        return redirect(next_url)
 
     if request.method == 'POST':
         reason = request.POST.get('reason', '').strip() or 'Отменено клиентом'
@@ -125,12 +134,13 @@ def client_cancel_appointment_view(request, appointment_id):
             f"Запись к мастеру {appointment.master.user.name_display} на "
             f"{appointment.start_datetime:%d.%m.%Y} в {appointment.start_datetime:%H:%M} успешно отменена."
         )
-        return redirect(to_appointments_url)
+        return redirect(next_url)
 
 
     context = {
         'appointment': appointment,
-        'to_appointments_url': to_appointments_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label
     }
     return render(request, 'appointments/cancel_confirm.html', context)
 
@@ -161,8 +171,18 @@ def master_schedule_view(request):
         master=master,
         start_datetime__date=selected_date,
     ).select_related('client', 'service').order_by('start_datetime')
+
     page = request.GET.get('page', 1)
     appointments = get_paginated_page(appointments_queryset, page, 10)
+
+    # --- Рабочие дни мастера (регулярка + исключения) для подсветки ---
+    today = timezone.localdate()
+    working_dates = get_working_dates(
+        master,
+        start_date=today - timedelta(days=WORKING_DAYS_LOOKBACK),
+        days_ahead=WORKING_DAYS_HORIZON + WORKING_DAYS_LOOKBACK,
+    )
+    working_dates_json = json.dumps(working_dates)
 
     context = {
         'appointments': appointments,
@@ -170,6 +190,7 @@ def master_schedule_view(request):
         'prev_date': prev_date,
         'next_date': next_date,
         'raw_date_str': date_str,
+        'working_dates_json': working_dates_json,
     }
     return render(request, 'appointments/master_schedule.html', context)
 
@@ -214,4 +235,5 @@ def guest_book_view(request, master_id):
     context['form'] = form
     context['submit_text'] = 'Записаться'
     context['form_action'] = reverse('appointments:guest_book', args=[master_id])
+    context['redirect_url'] = redirect_url
     return render(request, 'appointments/guest_booking.html', context)

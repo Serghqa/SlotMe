@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load url_tags %}
 
 {% block title %}Профиль — SlotMe{% endblock title %}
 
@@ -17,26 +18,18 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-start mb-3">
                     <h4 class="card-title mb-0">{{ user.name_display }}</h4>
-                    {% comment %} <div class="d-flex gap-2">
-                        <a href="{% url 'users:profile_edit' %}" class="btn btn-sm btn-link text-secondary p-0 text-decoration-none">
-                            <i class="bi bi-person-vcard"></i> Редактировать
-                        </a>
-                        <a href="{% url 'users:password_change' %}" class="btn btn-sm btn-link text-secondary p-0 text-decoration-none">
-                            <i class="bi bi-key"></i> Сменить пароль
-                        </a>
-                    </div> {% endcomment %}
                     <div class="dropdown">
                         <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
                             <i class="bi bi-gear"></i>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end">
                             <li>
-                                <a href="{% url 'users:profile_edit' %}" class="dropdown-item">
+                                <a href="{% nav_deeper 'users:profile_edit' %}" class="dropdown-item">
                                     <i class="bi bi-person-vcard"></i> Редактировать профиль
                                 </a>
                             </li>
                             <li>
-                                <a href="{% url 'users:password_change' %}" class="dropdown-item">
+                                <a href="{% nav_deeper 'users:password_change' %}" class="dropdown-item">
                                     <i class="bi bi-key"></i> Сменить пароль
                                 </a>
                             </li>

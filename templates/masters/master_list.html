@@ -14,9 +14,7 @@
 <div class="d-flex justify-content-between align-items-center mb-4">
     {% if selected_service %}
         <h2>Мастера по услуге: <span class="text-primary">{{ selected_service.name }}</span></h2>
-        <a href="{{ to_services_url }}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-arrow-left"></i> Назад к услугам
-        </a>
+        {% include "includes/back_button.html" %}
     {% else %}
         <h2>Наши мастера</h2>
     {% endif %}
@@ -57,7 +55,7 @@
                                     </span>
                                 {% endfor %}
                                 {% if master.active_services_count > 7 %}
-                                    <a href="{% url 'services:master_services' master.id %}?next={{ request.get_full_path|urlencode }}" class="badge bg-light text-dark text-decoration-none me-1 mb-1">
+                                    <a href="{% nav_deeper 'services:master_services' master.id %}" class="badge bg-light text-dark text-decoration-none me-1 mb-1">
                                         Еще {{ master.active_services_count|add:"-7" }}
                                     </a>
                                 {% endif %}

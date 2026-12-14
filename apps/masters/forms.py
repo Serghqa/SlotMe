@@ -3,14 +3,15 @@ from django.core.exceptions import ValidationError
 from apps.users.utils import BootstrapFormMixin
 from .models import ScheduleException
 
+
 class ScheduleExceptionForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = ScheduleException
         fields = ('date', 'is_working', 'start_time', 'end_time', 'reason')
         widgets = {
             'date': forms.DateInput(attrs={'class': 'form-control', 'readonly': True}, format='%Y-%m-%d'),
-            'start_time': forms.TimeInput(attrs={'type': 'time'}),
-            'end_time': forms.TimeInput(attrs={'type': 'time'}),
+            'start_time': forms.TimeInput(attrs={'readonly': True, 'placeholder': 'HH:MM'}, format='%H:%M'),
+            'end_time': forms.TimeInput(attrs={'readonly': True, 'placeholder': 'HH:MM'}, format='%H:%M'),
         }
 
     def __init__(self, *args, master=None, **kwargs):

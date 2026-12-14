@@ -6,7 +6,7 @@ from django.urls import reverse
 from datetime import datetime, timedelta
 from apps.core.decorators import master_required
 from apps.core.choices import WeekdaysChoices
-from apps.core.utils import get_paginated_page, get_next_url
+from apps.core.utils import get_paginated_page, get_return_url_and_label
 from apps.core.services import get_available_slots
 from apps.services.utils import get_available_services
 from .models import Master
@@ -14,6 +14,8 @@ from .utils import get_available_masters, get_working_dates
 
 
 Service = apps.get_model('services', 'Service')
+
+BOOKING_HORIZON_DAYS = 30
 
 
 def master_list_view(request):
@@ -64,7 +66,6 @@ def master_detail_view(request, master_id):
         if selected_date >= today:
             _, slots = get_available_slots(master, selected_date, selected_service)
 
-    BOOKING_HORIZON_DAYS = 15
     max_date = today + timedelta(days=BOOKING_HORIZON_DAYS)
 
     working_dates = get_working_dates(
@@ -103,12 +104,16 @@ def masters_by_service_view(request, service_id):
     page = request.GET.get('page', 1)
     masters_page = get_paginated_page(masters_queryset, page, 5)
 
-    to_services_url = get_next_url(request, reverse('services:service_list'))
+    return_url, return_url_label = get_return_url_and_label(
+        request=request,
+        default_url=reverse('services:service_list'),
+    )
 
     context = {
         'masters': masters_page,
         'selected_service': service,
-        'to_services_url': to_services_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label
     }
 
     return render(request, 'masters/master_list.html', context)
@@ -142,6 +147,10 @@ def master_schedule_view(request):
     elif type_filter == 'special_schedule':
         exceptions_queryset = exceptions_queryset.filter(is_working=True)
 
+    # Все даты, на которые у мастера есть исключения (для подсветки в календаре)
+    exception_dates = master.exceptions.values_list('date', flat=True).distinct()
+    exception_dates_json = json.dumps([d.isoformat() for d in exception_dates])
+
     page = request.GET.get('page', 1)
     exceptions_page = get_paginated_page(exceptions_queryset, page, 5)
 
@@ -151,6 +160,7 @@ def master_schedule_view(request):
         'exceptions': exceptions_page,
         'selected_date': date_str or '',
         'selected_type': type_filter or '',
+        'exception_dates_json': exception_dates_json,
     }
 
     return render(request, 'masters/master_schedule.html', context)

@@ -1,7 +1,7 @@
 from django.apps import apps
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
-from apps.core.utils import get_next_url, get_paginated_page
+from apps.core.utils import get_paginated_page, get_return_url_and_label
 from .utils import get_available_services, filter_by_category_slug
 
 
@@ -49,13 +49,17 @@ def services_by_master_view(request, master_id):
     page = request.GET.get('page', 1)
     services_page = get_paginated_page(services_queryset, page, 5)
 
-    to_masters_url = get_next_url(request, reverse('masters:master_list'))
+    return_url, return_url_label = get_return_url_and_label(
+        request=request,
+        default_url=reverse('masters:master_list'),
+    )
 
     context = {
         'master': master,
         'services': services_page,
         'categories': categories,
         'selected_category': selected_category,
-        'to_masters_url': to_masters_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label
     }
     return render(request, 'services/master_services.html', context)

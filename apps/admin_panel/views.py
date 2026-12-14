@@ -1,7 +1,9 @@
+import json
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError
 from django.db.models import ProtectedError
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from apps.core.decorators import admin_required
 from django.shortcuts import redirect, render, get_object_or_404
 from django.views.decorators.http import require_POST
@@ -11,7 +13,7 @@ from datetime import datetime
 from apps.appointments.services import prepare_booking_context, create_appointment
 from apps.appointments.forms import GuestBookingForm
 from apps.core.choices import StatusChoices, WeekdaysChoices
-from apps.core.utils import get_paginated_page, get_next_url, get_url_with_params
+from apps.core.utils import get_paginated_page, get_next_url, get_url_with_params, get_return_url_and_label, get_return_url
 from apps.masters.forms import ScheduleExceptionForm
 from apps.services.utils import get_available_services, filter_by_category_slug
 
@@ -19,6 +21,7 @@ from apps.services.utils import get_available_services, filter_by_category_slug
 Appointment = apps.get_model('appointments', 'Appointment')
 Master = apps.get_model('masters', 'Master')
 ScheduleException = apps.get_model('masters', 'ScheduleException')
+User = get_user_model()
 
 
 @admin_required
@@ -58,14 +61,18 @@ def services_by_master_view(request, master_id):
     page = request.GET.get('page', 1)
     services_page = get_paginated_page(services_queryset, page, 5)
 
-    to_masters_url = get_next_url(request, reverse('admin_panel:master_list'))
+    return_url, return_url_label = get_return_url_and_label(
+        request=request,
+        default_url=reverse('admin_panel:master_list')
+    )
 
     context = {
         'master': master,
         'services': services_page,
         'categories': categories,
         'selected_category': selected_category,
-        'to_masters_url': to_masters_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label
     }
     return render(request, 'admin_panel/master_services.html', context)
 
@@ -81,7 +88,7 @@ def update_appointment_status_view(request, appointment_id):
         id=appointment_id,
     )
 
-    to_appointments_url = get_next_url(request, reverse('admin_panel:appointment_list'))
+    next_url = get_next_url(request, reverse('admin_panel:appointment_list'))
 
     if not appointment.can_be_closed:
         if appointment.is_cancelled:
@@ -89,29 +96,29 @@ def update_appointment_status_view(request, appointment_id):
         else:
             messages.error(request, 'Статус будущей записи менять запрещено.')
 
-        return redirect(to_appointments_url)
+        return redirect(next_url)
 
     new_status = request.POST.get('status')
     if new_status not in appointment.allowed_status_transitions:
         messages.error(request, 'Нельзя изменить статус на этот.')
-        return redirect(to_appointments_url)
+        return redirect(next_url)
 
     appointment.status = new_status
     try:
         appointment.save()
     except IntegrityError:
         messages.error(request, f"Не удалось обновить статус записи #{appointment.id}. Попробуйте ещё раз.")
-        return redirect(to_appointments_url)
+        return redirect(next_url)
     except DatabaseError:
         messages.error(request, 'Ошибка базы данных. Попробуйте позже.')
-        return redirect(to_appointments_url)
+        return redirect(next_url)
 
     if appointment.is_completed:
         messages.success(request, f"Запись #{appointment.id} отмечена как завершённая.")
     elif appointment.is_no_show:
         messages.warning(request, f"Запись #{appointment.id} отмечена как неявка.")
 
-    return redirect(to_appointments_url)
+    return redirect(next_url)
 
 
 @admin_required
@@ -170,7 +177,11 @@ def cancel_appointment_view(request, appointment_id):
         id=appointment_id,
     )
 
-    to_appointments_url = get_next_url(request, reverse('admin_panel:appointment_list'))
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        reverse('admin_panel:appointment_list')
+    )
+    next_url = get_next_url(request, return_url)
 
     if request.method == 'POST':
         if not appointment.can_be_cancelled:
@@ -180,7 +191,7 @@ def cancel_appointment_view(request, appointment_id):
                 messages.error(request, 'Нельзя отменить прошедшую или уже начавшуюся запись.')
             else:
                 messages.error(request, 'Эту запись нельзя отменить.')
-            return redirect(to_appointments_url)
+            return redirect(next_url)
 
         reason = request.POST.get('reason', '').strip() or 'Отменено администратором'
         appointment.status = StatusChoices.CANCELLED
@@ -189,10 +200,10 @@ def cancel_appointment_view(request, appointment_id):
             appointment.save()
         except IntegrityError:
             messages.error(request, 'Не удалось отменить запись. Попробуйте ещё раз.')
-            return redirect(to_appointments_url)
+            return redirect(next_url)
         except DatabaseError:
             messages.error(request, 'Ошибка базы данных. Попробуйте позже.')
-            return redirect(to_appointments_url)
+            return redirect(next_url)
 
         messages.success(
             request,
@@ -200,12 +211,13 @@ def cancel_appointment_view(request, appointment_id):
             f"{appointment.start_datetime:%d.%m.%Y} в {appointment.start_datetime:%H:%M} успешно отменена."
         )
 
-        return redirect(to_appointments_url)
+        return redirect(next_url)
 
     else:
         context = {
             'appointment': appointment,
-            'to_appointments_url': to_appointments_url
+            'return_url': return_url,
+            'return_url_label': return_url_label
         }
         return render(request, 'appointments/cancel_confirm.html', context)
 
@@ -244,18 +256,26 @@ def master_schedule_view(request, master_id):
     elif type_filter == 'special_schedule':
         exceptions_queryset = exceptions_queryset.filter(is_working=True)
 
-    page = request.GET.get('page', 1)
-    exceptions_page = get_paginated_page(exceptions_queryset, page, 5)
+    exception_dates = master.exceptions.values_list('date', flat=True).distinct()
+    exception_dates_json = json.dumps([d.isoformat() for d in exception_dates])
 
-    to_masters_url = get_next_url(request, reverse('admin_panel:master_list'))
+    page = request.GET.get('page', 1)
+    exceptions_page = get_paginated_page(exceptions_queryset, page, 10)
+
+    return_url, return_url_label = get_return_url_and_label(
+        request=request,
+        default_url=reverse('admin_panel:master_list')
+    )
 
     context = {
         'master': master,
         'schedules': schedules,
         'exceptions': exceptions_page,
-        'to_masters_url': to_masters_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label,
         'selected_date': date_str or '',
         'selected_type': type_filter or '',
+        'exception_dates_json': exception_dates_json,
     }
     return render(request, 'admin_panel/master_schedule.html', context)
 
@@ -268,21 +288,32 @@ def create_schedule_exception_view(request, master_id):
     master = get_object_or_404(
         Master, id=master_id, is_active=True, user__is_active=True
     )
-    to_schedule_url = get_next_url(request, reverse('admin_panel:master_schedule', kwargs={'master_id': master.id}))
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        reverse('admin_panel:master_schedule', args=[master_id])
+    )
+    next_url = get_next_url(request, return_url)
 
     if request.method == 'POST':
         form = ScheduleExceptionForm(request.POST, master=master)
         if form.is_valid():
             form.save()
             messages.success(request, 'Исключение добавлено.')
-            return redirect(to_schedule_url)
+            return redirect(next_url)
     else:
         form = ScheduleExceptionForm(master=master)
+
+    # Даты, на которые у мастера уже есть исключения (для подсветки)
+    exception_dates_json = json.dumps([
+        d.isoformat() for d in master.exceptions.values_list('date', flat=True).distinct()
+    ])
 
     context = {
         'master': master,
         'form': form,
-        'to_schedule_url': to_schedule_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label,
+        'exception_dates_json': exception_dates_json,
     }
     return render(request, 'admin_panel/schedule_exception_form.html', context)
 
@@ -297,7 +328,11 @@ def delete_schedule_exception_view(request, master_id, exception_id):
         ScheduleException, id=exception_id, master=master
     )
 
-    to_schedule_url = get_next_url(request, reverse('admin_panel:master_schedule', kwargs={'master_id': master.id}),)
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        reverse('admin_panel:master_schedule', args=[master.id])
+    )
+    next_url = get_next_url(request, return_url)
 
     if request.method == 'POST':
         try:
@@ -305,12 +340,13 @@ def delete_schedule_exception_view(request, master_id, exception_id):
             messages.success(request, 'Исключение удалено.')
         except ProtectedError as e:
             messages.error(request, str(e.args[0]))
-        return redirect(to_schedule_url)
+        return redirect(next_url)
 
     context = {
         'master': master,
         'exception': exception,
-        'to_schedule_url': to_schedule_url,
+        'return_url': return_url,
+        'return_url_label': return_url_label
     }
     return render(request, 'admin_panel/schedule_exception_delete.html', context)
 
@@ -355,11 +391,79 @@ def admin_guest_book_view(request, master_id):
             return redirect(
                 get_url_with_params(
                     viewname='admin_panel:appointment_list',
-                    master_id=master_id
+                    master_id=master_id,
+                    date=start_datetime.date().isoformat()
                 )
             )
 
     context['form'] = form
     context['submit_text'] = 'Записать'
     context['form_action'] = reverse('admin_panel:guest_book', args=[master_id])
+    context['redirect_url'] = redirect_url
     return render(request, 'appointments/guest_booking.html', context)
+
+
+@admin_required
+def admin_user_detail_view(request, user_id):
+    """Страница информации о зарегистрированном пользователе для администратора."""
+    user_obj = get_object_or_404(User, id=user_id)
+
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        reverse('admin_panel:appointment_list')
+    )
+
+    selected_date = timezone.localdate()
+    client_appointments = None
+    appointment_dates_json = '[]'
+
+    if user_obj.is_client:
+        date_str = request.GET.get('date')
+
+        if date_str:
+            try:
+                selected_date = datetime.fromisoformat(date_str).date()
+            except ValueError:
+                selected_date = timezone.localdate()
+                date_str = selected_date.isoformat()
+
+        client_appointments = Appointment.objects.filter(client=user_obj, start_datetime__date=selected_date)\
+            .select_related('master__user', 'service')\
+                .order_by('-start_datetime')
+
+        dates_queryset = Appointment.objects.filter(client=user_obj).dates('start_datetime', 'day')
+        appointment_dates_json = json.dumps([d.isoformat() for d in dates_queryset])
+
+    context = {
+        'user_obj': user_obj,
+        'client_appointments': client_appointments,
+        'selected_date': selected_date,
+        'appointment_dates_json': appointment_dates_json,
+        'return_url': return_url,
+        'return_url_label': return_url_label
+    }
+    return render(request, 'admin_panel/user_detail.html', context)
+
+
+@admin_required
+def admin_guest_detail_view(request, appointment_id):
+    """Страница информации о госте."""
+    appointment = get_object_or_404(Appointment, id=appointment_id)
+
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        reverse('admin_panel:appointment_list')
+    )
+
+    if appointment.client:
+        # Это не гость — редирект на user_detail
+        return redirect('admin_panel:user_detail', user_id=appointment.client.id)
+
+    context = {
+        'guest_name': appointment.guest_name,
+        'guest_phone': appointment.guest_phone,
+        'user_obj': None,
+        'return_url': return_url,
+        'return_url_label': return_url_label
+    }
+    return render(request, 'admin_panel/user_detail.html', context)

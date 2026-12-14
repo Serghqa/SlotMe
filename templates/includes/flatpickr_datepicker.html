@@ -1,55 +1,57 @@
 {% comment %}
-Универсальный календарь Flatpickr.
-Параметры:
-  input_id — id инпута (обязательно)
-  form_id — id формы для автосабмита (опционально)
-  default_date — начальная дата (опционально)
-  min_date — минимальная дата (опционально)
-  max_date — максимальная дата (опционально)
-  working_dates_json — JSON-список рабочих дат (опционально)
+Универсальный Flatpickr.
+  mode: "date" (по умолчанию) | "time"
+  date: input_id, form_id, default_date, min_date, max_date,
+        working_dates_json, only_highlight, disable_mobile
+  time: minute_step, default_time
 {% endcomment %}
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        const inputId = '{{ input_id }}';
-        const inputEl = document.getElementById(inputId);
+        const inputEl = document.getElementById('{{ input_id }}');
         if (!inputEl) return;
 
-        const config = {
-            locale: "ru",
-            dateFormat: "Y-m-d",
-            defaultDate: '{{ default_date|default:"" }}',
-        };
+        const mode = '{{ mode|default:"date" }}';
+        const config = { locale: "ru" };
 
-        {% if min_date %}config.minDate = '{{ min_date }}';{% endif %}
-        {% if max_date %}config.maxDate = '{{ max_date }}';{% endif %}
+        if (mode === 'time') {
+            config.enableTime = true;
+            config.noCalendar = true;
+            config.dateFormat = "H:i";
+            config.time_24hr = true;
+            config.minuteIncrement = {{ minute_step|default:15 }};
+            const dt = '{{ default_time|default:"" }}';
+            if (dt) config.defaultDate = dt;
+        } else {
+            config.dateFormat = "Y-m-d";
+            const dd = '{{ default_date|default:"" }}';
+            if (dd) config.defaultDate = dd;
+            {% if min_date %}config.minDate = '{{ min_date }}';{% endif %}
+            {% if max_date %}config.maxDate = '{{ max_date }}';{% endif %}
 
-        {% if form_id %}
-        config.onChange = function (selectedDates, dateStr) {
-            document.getElementById('{{ form_id }}').submit();
-        };
-        {% endif %}
+            {% if form_id %}
+            config.onChange = function () {
+                document.getElementById('{{ form_id }}').submit();
+            };
+            {% endif %}
 
-        {% if working_dates_json %}
-        const workingDates = new Set({{ working_dates_json|safe }});
-        config.disable = [
-        function (date) {
-            const y = date.getFullYear();
-            const m = String(date.getMonth() + 1).padStart(2, '0');
-            const d = String(date.getDate()).padStart(2, '0');
-            const dateStr = `${y}-${m}-${d}`;
-            return !workingDates.has(dateStr);
+            {% if working_dates_json %}
+            const workingDates = new Set({{ working_dates_json|safe }});
+            const fmtDate = function (d) {
+                return d.getFullYear() + '-' +
+                    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+                    String(d.getDate()).padStart(2, '0');
+            };
+            {% if not only_highlight %}
+            config.disable = [function (date) { return !workingDates.has(fmtDate(date)); }];
+            {% endif %}
+            config.onDayCreate = function (dObj, dStr, fp, dayElem) {
+                const cellDate = dayElem.dateObj || dObj;
+                if (cellDate && workingDates.has(fmtDate(cellDate))) {
+                    dayElem.classList.add('day-working');
+                }
+            };
+            {% endif %}
         }
-        ];
-        config.onDayCreate = function (dObj, dStr, fp, dayElem) {
-            const y = dayElem.dateObj.getFullYear();
-            const m = String(dayElem.dateObj.getMonth() + 1).padStart(2, '0');
-            const d = String(dayElem.dateObj.getDate()).padStart(2, '0');
-            const dateStr = `${y}-${m}-${d}`;
-            if (workingDates.has(dateStr)) {
-                dayElem.classList.add('day-working');
-            }
-        };
-        {% endif %}
 
         {% if disable_mobile %}config.disableMobile = true;{% endif %}
 

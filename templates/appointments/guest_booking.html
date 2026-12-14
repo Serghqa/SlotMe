@@ -11,7 +11,7 @@
                 <div class="alert alert-info small py-2 mb-3">
                     <i class="bi bi-info-circle"></i>
                     Вы записываетесь <strong>как гость</strong>.
-                    <a href="{% url 'users:login' %}?next={{ next_url|urlencode }}">Войдите</a>,
+                    <a href="{% url 'users:login' %}?next={{ redirect_url|urlencode }}">Войдите</a>,
                     чтобы видеть запись в личном кабинете.
                 </div>
             {% else %}
@@ -34,7 +34,7 @@
                 {% include "includes/form_fields.html" %}
                 <div class="d-flex gap-2">
                     <button type="submit" class="btn btn-primary flex-grow-1">{{ submit_text }}</button>
-                    <a href="{{ to_master_detail_url }}" class="btn btn-outline-secondary">Отмена</a>
+                    <a href="{{ redirect_url }}" class="btn btn-outline-secondary">Отмена</a>
                 </div>
             </form>
         </div>

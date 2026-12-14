@@ -45,24 +45,12 @@
                         <td class="text-nowrap">{{ appointment.start_datetime|date:"d.m.Y" }}</td>
                         <td class="text-nowrap">{{ appointment.start_datetime|date:"H:i" }} — {{ appointment.end_datetime|date:"H:i" }}</td>
                         <td>
-                            {% if appointment.is_ongoing %}
-                                <span class="badge bg-info">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_booked and appointment.is_past %}
-                                <span class="badge bg-secondary">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_booked %}
-                                <span class="badge bg-primary">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_completed %}
-                                <span class="badge bg-success">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_cancelled %}
-                                <span class="badge bg-danger">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_no_show %}
-                                <span class="badge bg-warning">{{ appointment.status_display }}</span>
-                            {% endif %}
+                            {% include "includes/status_badge.html" %}
                         </td>
                         {% if current_tab == 'upcoming' %}
                             <td>
                                 {% if appointment.can_be_cancelled %}
-                                    <a href="{% url 'appointments:client_cancel' appointment.id %}?next={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-danger">
+                                    <a href="{% nav_deeper 'appointments:client_cancel' appointment.id %}" class="btn btn-sm btn-outline-danger">
                                         Отменить
                                     </a>
                                 {% else %}

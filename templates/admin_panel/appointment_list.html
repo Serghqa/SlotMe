@@ -72,81 +72,29 @@
                         <td class="text-muted">#{{ appointment.id }}</td>
                         <td>{{ appointment.start_datetime|date:"d.m.Y" }}</td>
                         <td>{{ appointment.start_datetime|date:"H:i" }}-{{ appointment.end_datetime|date:"H:i" }}</td>
-                        <td>{{ appointment.client_name_display }}</td>
-                        <td>{{ appointment.master.user.name_display }}</td>
-                        <td>{{ appointment.service.name }}</td>
-                        <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
                         <td>
-                            {% if appointment.is_ongoing %}
-                                <span class="badge bg-info">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_booked and appointment.is_past %}
-                                <span class="badge bg-secondary">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_booked %}
-                                <span class="badge bg-primary">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_completed %}
-                                <span class="badge bg-success">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_cancelled %}
-                                <span class="badge bg-danger">{{ appointment.status_display }}</span>
-                            {% elif appointment.is_no_show %}
-                                <span class="badge bg-warning">{{ appointment.status_display }}</span>
+                            {% if appointment.client %}
+                                <a href="{% nav_deeper 'admin_panel:user_detail' appointment.client.id %}" class="text-decoration-none">
+                                    {{ appointment.client_name_display }}
+                                </a>
+                            {% else %}
+                                <a href="{% nav_deeper 'admin_panel:guest_detail' appointment.id %}" class="text-decoration-none">
+                                    {{ appointment.client_name_display }} <span class="text-muted small">(гость)</span>
+                                </a>
                             {% endif %}
                         </td>
                         <td>
-                            <div class="dropdown position-static">
-                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
-                                        type="button"
-                                        data-bs-toggle="dropdown"
-                                        aria-expanded="false"
-                                        aria-label="Действия">
-                                    Действия
-                                </button>
-                                <ul class="dropdown-menu dropdown-menu-end">
-                                    {% if appointment.can_be_closed %}
-                                        {% if not appointment.is_completed %}
-                                            <li>
-                                                <button type="button"
-                                                        class="dropdown-item text-success"
-                                                        data-bs-toggle="modal"
-                                                        data-bs-target="#adminActionModal"
-                                                        data-action-url="{% url 'admin_panel:appointment_update_status' appointment.id %}?next={{ request.get_full_path|urlencode }}"
-                                                        data-status-value="completed"
-                                                        data-title="Завершить запись"
-                                                        data-text="Изменить статус записи #{{ appointment.id }} на «Завершена»?"
-                                                        data-btn-class="btn-success">
-                                                    Завершить
-                                                </button>
-                                            </li>
-                                        {% endif %}
-                                        {% if not appointment.is_no_show %}
-                                            <li>
-                                                <button type="button"
-                                                        class="dropdown-item text-warning"
-                                                        data-bs-toggle="modal"
-                                                        data-bs-target="#adminActionModal"
-                                                        data-action-url="{% url 'admin_panel:appointment_update_status' appointment.id %}?next={{ request.get_full_path|urlencode }}"
-                                                        data-status-value="no_show"
-                                                        data-title="Неявка"
-                                                        data-text="Изменить статус записи #{{ appointment.id }} на «Неявка»?"
-                                                        data-btn-class="btn-warning">
-                                                    Неявка
-                                                </button>
-                                            </li>
-                                        {% endif %}
-                                    {% endif %}
-                                    {% if appointment.can_be_cancelled %}
-                                        <li>
-                                            <a href="{% url 'admin_panel:appointment_cancel' appointment.id %}?next={{ request.get_full_path|urlencode }}" class="dropdown-item text-danger">
-                                                Отменить
-                                            </a>
-                                        </li>
-                                    {% endif %}
-                                    {% if not appointment.can_be_closed and not appointment.can_be_cancelled %}
-                                        <li>
-                                            <span class="dropdown-item text-muted disabled">Нет действий</span>
-                                        </li>
-                                    {% endif %}
-                                </ul>
-                            </div>
+                            <a href="{% nav_deeper 'admin_panel:user_detail' appointment.master.user.id %}" class="text-decoration-none">
+                                {{ appointment.master.user.name_display }}
+                            </a>
+                        </td>
+                        <td>{{ appointment.service.name }}</td>
+                        <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
+                        <td>
+                            {% include "includes/status_badge.html" %}
+                        </td>
+                        <td>
+                            {% include "includes/appointment_actions.html" with appointment=appointment %}
                         </td>
                     </tr>
                 {% endfor %}
@@ -158,65 +106,5 @@
 {% else %}
     <div class="alert alert-info shadow-sm mb-0">Записей не найдено.</div>
 {% endif %}
-
-<!-- Универсальное модальное окно для админ-действий -->
-<div class="modal fade" id="adminActionModal" tabindex="-1" aria-labelledby="adminActionModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title fw-bold" id="adminActionModalLabel">Подтверждение действия</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
-            </div>
-            <div class="modal-body" id="modal-action-text">
-                Вы уверены, что хотите выполнить это действие?
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
-                <form method="post" id="modal-action-form" action="" class="d-inline">
-                    {% csrf_token %}
-                    <!-- Скрытый инпут для статуса (заполнится скриптом) -->
-                    <input type="hidden" name="status" id="modal-status-input" value="">
-                    <button type="submit" id="modal-submit-btn" class="btn">Подтвердить</button>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Скрипт управления окном -->
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const adminModal = document.getElementById('adminActionModal');
-
-        if (adminModal) {
-            adminModal.addEventListener('show.bs.modal', function (event) {
-                // Кнопка, на которую нажал менеджер
-                const button = event.relatedTarget;
-
-                // Извлекаем все переданные данные из data-атрибутов
-                const actionUrl = button.getAttribute('data-action-url');
-                const statusValue = button.getAttribute('data-status-value');
-                const titleText = button.getAttribute('data-title');
-                const bodyText = button.getAttribute('data-text');
-                const btnClass = button.getAttribute('data-btn-class');
-
-                // Находим элементы в модальном окне
-                const modalTitle = adminModal.querySelector('#adminActionModalLabel');
-                const modalText = adminModal.querySelector('#modal-action-text');
-                const modalForm = adminModal.querySelector('#modal-action-form');
-                const modalStatusInput = adminModal.querySelector('#modal-status-input');
-                const modalSubmitBtn = adminModal.querySelector('#modal-submit-btn');
-
-                // Обновляем контент окна
-                modalTitle.textContent = titleText;
-                modalText.textContent = bodyText;
-                modalForm.setAttribute('action', actionUrl);
-                modalStatusInput.value = statusValue;
-
-                // Сбрасываем старые цвета кнопки и ставим новый класс (btn-success, btn-danger или btn-warning)
-                modalSubmitBtn.className = 'btn ' + btnClass;
-            });
-        }
-    });
-</script>
+{% include "includes/appointment_action_modal.html" %}
 {% endblock content %}

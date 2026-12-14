@@ -1,11 +1,13 @@
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.mail import send_mail
 from django.shortcuts import render, redirect
-from django.urls import reverse
-from .forms import RegistrationForm, ProfileEditForm
+from django.urls import reverse, reverse_lazy
+from django.utils.http import urlencode
+from apps.core.utils import get_return_url_and_label, get_next_url
+from .forms import RegistrationForm, ProfileEditForm, UserPasswordChangeForm, UserPasswordResetForm
 from .models import User
 from .utils import make_email_change_token, parse_email_change_token
 
@@ -44,6 +46,12 @@ def profile_view(request):
 @login_required
 def profile_edit_view(request):
     """Редактирование профиля."""
+    return_url, return_url_label = get_return_url_and_label(
+        request,
+        default_url=reverse('users:profile'),
+    )
+    next_url = get_next_url(request, return_url)
+
     if request.method == 'POST':
         old_email = request.user.email
         form = ProfileEditForm(request.POST, instance=request.user)
@@ -73,11 +81,16 @@ def profile_edit_view(request):
                 form.save()
                 messages.success(request, 'Профиль обновлён.')
 
-            return redirect('users:profile')
+            return redirect(next_url)
     else:
         form = ProfileEditForm(instance=request.user)
 
-    return render(request, 'users/profile_edit.html', {'form': form})
+    context = {
+        'form': form,
+        'return_url': return_url,
+        'return_url_label': return_url_label
+    }
+    return render(request, 'users/profile_edit.html', context)
 
 
 def confirm_email_change_view(request, token):
@@ -101,3 +114,47 @@ def confirm_email_change_view(request, token):
     request.user.save(update_fields=['email'])
     messages.success(request, 'Email успешно изменён.')
     return redirect('users:profile')
+
+
+class CustomPasswordChangeView(auth_views.PasswordChangeView):
+    template_name = 'registration/password_change_form.html'
+    form_class = UserPasswordChangeForm
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return_url, return_url_label = get_return_url_and_label(
+            self.request,
+            default_url=reverse('users:profile'),
+        )
+        context['return_url'] = return_url
+        context['return_url_label'] = return_url_label
+
+        return context
+
+    def get_success_url(self):
+        base_url = reverse('users:password_change_done')
+        return_url = self.request.GET.get('return_url')
+        if return_url:
+            return f"{base_url}?{urlencode({'return_url': return_url})}"
+
+        return base_url
+
+
+class CustomPasswordResetView(auth_views.PasswordResetView):
+    template_name = 'registration/password_reset_form.html'
+    email_template_name = 'registration/password_reset_email.html'
+    subject_template_name = 'registration/password_reset_subject.txt'
+    form_class = UserPasswordResetForm
+    from_email = settings.EMAIL_HOST_USER
+    success_url = reverse_lazy('users:password_reset_done')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return_url, return_url_label = get_return_url_and_label(
+            self.request,
+            default_url=reverse('users:login'),
+        )
+        context['return_url'] = return_url
+        context['return_url_label'] = return_url_label
+
+        return context

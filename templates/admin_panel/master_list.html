@@ -34,12 +34,12 @@
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end">
                                     <li>
-                                        <a href="{% url 'admin_panel:master_services' master.id %}?next={{ request.get_full_path|urlencode }}" class="dropdown-item">
+                                        <a href="{% nav_deeper 'admin_panel:master_services' master.id %}" class="dropdown-item">
                                             Услуги
                                         </a>
                                     </li>
                                     <li>
-                                        <a href="{% url 'admin_panel:master_schedule' master.id %}?next={{ request.get_full_path|urlencode }}" class="dropdown-item">
+                                        <a href="{% nav_deeper 'admin_panel:master_schedule' master.id %}" class="dropdown-item">
                                             График
                                         </a>
                                     </li>

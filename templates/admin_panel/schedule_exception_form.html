@@ -13,10 +13,12 @@
             <form method="post" novalidate>
                 {% csrf_token %}
                 {% include "includes/form_fields.html" %}
-                {% include "includes/flatpickr_datepicker.html" with input_id="id_date" disable_mobile=True %}
+                {% include "includes/flatpickr_datepicker.html" with input_id="id_date" working_dates_json=exception_dates_json only_highlight=True disable_mobile=True %}
+                {% include "includes/flatpickr_datepicker.html" with input_id="id_start_time" mode="time" minute_step=15 disable_mobile=True %}
+                {% include "includes/flatpickr_datepicker.html" with input_id="id_end_time" mode="time" minute_step=15 disable_mobile=True %}
                 <div class="d-flex gap-2 mt-3">
                     <button type="submit" class="btn btn-primary flex-grow-1 py-2">Сохранить</button>
-                    <a href="{{ to_schedule_url }}" class="btn btn-outline-secondary py-2">Отмена</a>
+                    <a href="{{ return_url }}" class="btn btn-outline-secondary py-2">{{ return_url_label }}</a>
                 </div>
             </form>
         </div>

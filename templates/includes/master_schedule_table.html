@@ -46,7 +46,7 @@
     <div class="card-header bg-light d-flex justify-content-between align-items-center">
         <h5 class="mb-0">Исключения в расписании</h5>
         {% if user.is_staff %}
-            <a href="{% url 'admin_panel:schedule_exception_add' master.id %}" class="btn btn-sm btn-primary">
+            <a href="{% nav_deeper 'admin_panel:schedule_exception_add' master.id %}" class="btn btn-sm btn-primary">
                 <i class="bi bi-plus-lg"></i> Добавить
             </a>
         {% endif %}
@@ -55,11 +55,14 @@
     <!-- Фильтры -->
     <div class="card-body border-bottom">
         <form method="get" class="row g-2 align-items-end" id="exceptions-filter-form">
+            {% if request.GET.return_url %}
+                <input type="hidden" name="return_url" value="{{ request.GET.return_url }}">
+            {% endif %}
             <div class="col-sm-5 col-md-4">
                 <label for="datepicker-exceptions" class="form-label small fw-bold">Дата</label>
                 <input type="text" name="date" id="datepicker-exceptions" class="form-control"
                        value="{{ selected_date }}" placeholder="Все даты" readonly>
-                {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-exceptions" form_id="exceptions-filter-form" default_date=selected_date %}
+                {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-exceptions" form_id="exceptions-filter-form" default_date=selected_date working_dates_json=exception_dates_json only_highlight=True disable_mobile=True %}
             </div>
             <div class="col-sm-5 col-md-4">
                 <label for="type" class="form-label small fw-bold">Статус</label>
@@ -72,17 +75,10 @@
             <div class="col-sm-2 col-md-4">
                 <div class="d-flex gap-2">
                     <button type="submit" class="btn btn-primary flex-grow-1">Применить</button>
-                    {% if user.is_staff %}
-                        <a href="{% url 'admin_panel:master_schedule' master.id %}"
-                            class="btn btn-outline-secondary" title="Сбросить" aria-label="Сбросить">
-                            <i class="bi bi-x-lg"></i>
-                        </a>
-                    {% elif user.is_active_master %}
-                        <a href="{% url 'masters:master_schedule' %}"
-                            class="btn btn-outline-secondary" title="Сбросить" aria-label="Сбросить">
-                            <i class="bi bi-x-lg"></i>
-                        </a>
-                    {% endif %}
+                    <a href="?{% param_replace date='' type='' %}"
+                        class="btn btn-outline-secondary" title="Сбросить" aria-label="Сбросить">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
                 </div>
             </div>
         </form>
@@ -121,7 +117,7 @@
                                 <td class="text-muted small">{{ exception.reason|default:"—" }}</td>
                                 {% if user.is_staff %}
                                     <td>
-                                        <a href="{% url 'admin_panel:schedule_exception_delete' master.id exception.id %}?next={{ request.get_full_path|urlencode }}"
+                                        <a href="{% nav_deeper 'admin_panel:schedule_exception_delete' master.id exception.id %}"
                                         class="btn btn-sm btn-outline-danger" title="Удалить" aria-label="Удалить">
                                             Удалить
                                         </a>

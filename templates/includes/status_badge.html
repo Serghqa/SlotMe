@@ -1,0 +1,13 @@
+{% if appointment.is_ongoing %}
+    <span class="badge bg-info">{{ appointment.status_display }}</span>
+{% elif appointment.is_booked and appointment.is_past %}
+    <span class="badge bg-secondary">{{ appointment.status_display }}</span>
+{% elif appointment.is_booked %}
+    <span class="badge bg-primary">{{ appointment.status_display }}</span>
+{% elif appointment.is_completed %}
+    <span class="badge bg-success">{{ appointment.status_display }}</span>
+{% elif appointment.is_cancelled %}
+    <span class="badge bg-danger">{{ appointment.status_display }}</span>
+{% elif appointment.is_no_show %}
+    <span class="badge bg-warning">{{ appointment.status_display }}</span>
+{% endif %}
