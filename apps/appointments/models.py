@@ -77,8 +77,10 @@ class Appointment(AppointmentValidationMixin, models.Model):
 
     def __str__(self):
         local_start = timezone.localtime(self.start_datetime)
-        local_end = timezone.localtime(self.end_datetime)
-        return f"Запись: ({local_start:%d.%m.%Y %H:%M}-{local_end:%H:%M})"
+        if self.end_datetime:
+            local_end = timezone.localtime(self.end_datetime)
+            return f"Запись: ({local_start:%d.%m.%Y %H:%M}-{local_end:%H:%M})"
+        return f"Запись: ({local_start:%d.%m.%Y %H:%M})"
 
     def clean(self):
         self.set_end_datetime()
