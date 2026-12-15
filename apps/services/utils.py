@@ -34,7 +34,8 @@ def filter_by_category_slug(services_queryset, category_slug):
 
     selected_category = None
     if category_slug:
-        selected_category = get_object_or_404(categories, slug=category_slug)
-        services_queryset = services_queryset.filter(category=selected_category)
+        selected_category = Category.objects.filter(slug=category_slug, is_active=True).first()
+        if selected_category:
+            services_queryset = services_queryset.filter(category=selected_category)
 
     return services_queryset, categories, selected_category
