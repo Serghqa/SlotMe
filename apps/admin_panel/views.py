@@ -457,7 +457,13 @@ def admin_guest_detail_view(request, appointment_id):
 
     if appointment.client:
         # Это не гость — редирект на user_detail
-        return redirect('admin_panel:user_detail', user_id=appointment.client.id)
+        return redirect(
+            get_url_with_params(
+                viewname='admin_panel:user_detail',
+                url_kwargs={'user_id': appointment.client.id},
+                return_url=return_url,
+            )
+        )
 
     context = {
         'guest_name': appointment.guest_name,
