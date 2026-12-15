@@ -1,4 +1,5 @@
 from django.apps import apps
+from django.conf import settings
 from django.db import transaction, DatabaseError, IntegrityError
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
@@ -13,6 +14,10 @@ from apps.services.utils import get_available_services
 Appointment = apps.get_model('appointments', 'Appointment')
 Master = apps.get_model('masters', 'Master')
 User = apps.get_model('users', 'User')
+
+MAX_ACTIVE_APPOINTMENTS = getattr(
+    settings, 'MAX_ACTIVE_APPOINTMENTS', 3
+)
 
 
 def get_params_for_book(query_dict: QueryDict) -> tuple[str | None, str | None, str | None]:
@@ -43,6 +48,45 @@ def set_start_datetime(date_str, time_str):
     start_datetime = timezone.make_aware(naive_dt, timezone.get_current_timezone())
 
     return start_datetime
+
+
+def check_appointment_limit(client=None, guest_phone='') -> tuple[bool, str]:
+    """
+    Проверяет, не превышен ли лимит активных (будущих) записей.
+
+    Лимит един для всех — MAX_ACTIVE_APPOINTMENTS (по умолчанию 3).
+    Считаются только записи со статусом BOOKED и start_datetime >= now.
+
+    Args:
+        client: экземпляр User (для авторизованного клиента) или None.
+        guest_phone: телефон гостя (строка) или ''.
+
+    Returns:
+        tuple[bool, str]:
+        - (True, '') — лимит не превышен, можно записываться.
+        - (False, error_message) — лимит превышен, текст ошибки для пользователя.
+    """
+    if client is not None:
+        queryset = Appointment.objects.filter(client=client)
+        who = 'У вас'
+    elif guest_phone:
+        queryset = Appointment.objects.filter(guest_phone=guest_phone)
+        who = 'На этот телефон'
+    else:
+        return True, ''
+
+    active_count = queryset.filter(
+        status=StatusChoices.BOOKED,
+        start_datetime__gte=timezone.now(),
+    ).count()
+
+    if active_count >= MAX_ACTIVE_APPOINTMENTS:
+        return False, (
+            f'{who} уже {active_count} активных записей. '
+            f'Максимум — {MAX_ACTIVE_APPOINTMENTS}. '
+            f'Отмените одну из них, чтобы записаться снова.'
+        )
+    return True, ''
 
 
 def create_appointment(
@@ -77,6 +121,11 @@ def create_appointment(
 
             if not master.services.filter(id=service.id).exists():
                 return None, 'Мастер не оказывает эту услугу.'
+
+            # --- Лимит активных записей ---
+            can_book, error = check_appointment_limit(client=client, guest_phone=guest_phone)
+            if not can_book:
+                return None, error
 
             error, available = get_available_slots(master, start_datetime.date(), service)
 

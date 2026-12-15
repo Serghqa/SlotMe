@@ -6,6 +6,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from django_ratelimit.decorators import ratelimit
 from datetime import datetime, timedelta
 from apps.core.decorators import master_required, guest_only
 from apps.core.utils import get_paginated_page, get_next_url, get_return_url_and_label
@@ -196,6 +197,7 @@ def master_schedule_view(request):
 
 
 @guest_only
+@ratelimit(key='ip', rate='5/h', method='POST', block=True)
 def guest_book_view(request, master_id):
     """Представление записи гостя."""
     errors, context, redirect_url = prepare_booking_context(request, master_id)
@@ -237,3 +239,7 @@ def guest_book_view(request, master_id):
     context['form_action'] = reverse('appointments:guest_book', args=[master_id])
     context['redirect_url'] = redirect_url
     return render(request, 'appointments/guest_booking.html', context)
+
+
+def ratelimited(request, exception=None):
+    return render(request, 'appointments/ratelimited.html', status=429)
