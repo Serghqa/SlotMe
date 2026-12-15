@@ -67,7 +67,17 @@ def create_appointment(
     """
     try:
         with transaction.atomic():
-            Master.objects.select_for_update().get(pk=master.pk)
+            master = Master.objects.select_for_update().get(pk=master.pk)
+
+            if not master.is_available:
+                return None, 'Мастер недоступен для записи.'
+
+            if not service.is_active or not service.category.is_active:
+                return None, 'Услуга недоступна для записи.'
+
+            if not master.services.filter(id=service.id).exists():
+                return None, 'Мастер не оказывает эту услугу.'
+
             error, available = get_available_slots(master, start_datetime.date(), service)
 
             if error:
