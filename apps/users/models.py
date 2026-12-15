@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models.functions import Lower
 from phonenumber_field.modelfields import PhoneNumberField
 from .utils import UserValidationMixin
 
@@ -40,7 +41,7 @@ class CustomUserManager(BaseUserManager):
 
 class User(UserValidationMixin, AbstractUser):
     username = None
-    email = models.EmailField(unique=True, verbose_name='Электронная почта')
+    email = models.EmailField(verbose_name='Электронная почта')
     phone = PhoneNumberField(verbose_name='Телефон')
     first_name = models.CharField(max_length=30, verbose_name='Имя')
 
@@ -52,6 +53,13 @@ class User(UserValidationMixin, AbstractUser):
     class Meta:
         verbose_name = 'Пользователь'
         verbose_name_plural = 'Пользователи'
+        constraints = [
+            models.UniqueConstraint(
+                Lower('email'),
+                name='unique_user_email',
+                violation_error_message='Пользователь с таким email уже существует.'
+            ),
+        ]
 
 
     def __str__(self):
