@@ -15,9 +15,7 @@ Appointment = apps.get_model('appointments', 'Appointment')
 Master = apps.get_model('masters', 'Master')
 User = apps.get_model('users', 'User')
 
-MAX_ACTIVE_APPOINTMENTS = getattr(
-    settings, 'MAX_ACTIVE_APPOINTMENTS', 3
-)
+MAX_ACTIVE_APPOINTMENTS = settings.MAX_ACTIVE_APPOINTMENTS
 
 
 def get_params_for_book(query_dict: QueryDict) -> tuple[str | None, str | None, str | None]:

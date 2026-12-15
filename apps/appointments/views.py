@@ -1,5 +1,6 @@
 import json
 from django.apps import apps
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
@@ -20,8 +21,8 @@ from .services import create_appointment, prepare_booking_context
 Master = apps.get_model('masters', 'Master')
 ScheduleException = apps.get_model('masters', 'ScheduleException')
 
-WORKING_DAYS_HORIZON = 30
-WORKING_DAYS_LOOKBACK = 180
+WORKING_DAYS_HORIZON = settings.WORKING_DAYS_HORIZON
+WORKING_DAYS_LOOKBACK = settings.WORKING_DAYS_LOOKBACK
 
 
 @login_required

@@ -67,7 +67,6 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'django_ratelimit.middleware.RatelimitMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -190,5 +189,15 @@ MESSAGE_TAGS = {
 }
 
 
+# Лимиты активных записей
 MAX_ACTIVE_APPOINTMENTS = 3
 RATELIMIT_VIEW = 'apps.appointments.views.ratelimited'
+
+
+# Горизонт записи (дней вперёд)
+BOOKING_HORIZON_DAYS = 30
+
+
+# Горизонт подсветки рабочих дней (вперёд/назад)
+WORKING_DAYS_HORIZON = 30
+WORKING_DAYS_LOOKBACK = 180

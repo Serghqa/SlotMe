@@ -1,5 +1,6 @@
 import json
 from django.apps import apps
+from django.conf import settings
 from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.urls import reverse
@@ -15,7 +16,7 @@ from .utils import get_available_masters, get_working_dates
 
 Service = apps.get_model('services', 'Service')
 
-BOOKING_HORIZON_DAYS = 30
+BOOKING_HORIZON_DAYS = settings.BOOKING_HORIZON_DAYS
 
 
 def master_list_view(request):
