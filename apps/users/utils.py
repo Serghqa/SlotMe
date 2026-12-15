@@ -63,15 +63,19 @@ class UserRoleFilter(SimpleListFilter):
 class UserValidationMixin:
     """Валидация модели User."""
     def clean_user(self):
+    # Права (is_staff/is_superuser) — нельзя мастеру/клиенту с записями
         if self.is_staff or self.is_superuser:
             if self.pk:
                 Master = apps.get_model('masters', 'Master')
                 if Master.objects.filter(user=self).exists():
-                    raise ValidationError({'is_staff': 'Пользователь имеет профиль мастера и не может быть админом.'})
-
+                    raise ValidationError({
+                        'is_staff': 'Пользователь имеет профиль мастера и не может быть администратором.'
+                    })
                 Appointment = apps.get_model('appointments', 'Appointment')
                 if Appointment.objects.filter(client=self).exists():
-                    raise ValidationError({'is_staff': 'Пользователь имеет записи как клиент и не может быть админом.'})
+                    raise ValidationError({
+                        'is_staff': 'Пользователь имеет записи как клиент и не может быть администратором.'
+                    })
 
 
 def make_email_change_token(user, new_email):

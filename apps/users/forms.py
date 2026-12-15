@@ -1,4 +1,5 @@
 from django import forms
+from django.apps import apps
 from django.contrib.auth.forms import (
     UserCreationForm,
     UserChangeForm,
@@ -95,7 +96,46 @@ class AdminUserChangeForm(UserChangeForm):
     """Форма изменения пользователя в админке."""
     class Meta:
         model = User
-        fields = ('email', 'first_name', 'phone', 'is_active', 'is_staff')
+        fields = ('email', 'first_name', 'phone', 'is_active', 'is_staff',)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        is_staff = cleaned_data.get('is_staff')
+        is_superuser = cleaned_data.get('is_superuser')
+        groups = cleaned_data.get('groups')
+        user_permissions = cleaned_data.get('user_permissions')
+
+        # 1. Права — только при is_staff=True
+        if not is_staff:
+            if is_superuser:
+                raise ValidationError({
+                    'is_superuser': 'Нельзя назначить superuser без Статуса персонала.'
+                })
+            if (groups and groups.exists()) or (user_permissions and user_permissions.exists()):
+                raise ValidationError({
+                    'is_staff': 'Нельзя назначать группы/разрешения без Статуса персонала.'
+                })
+
+        # 2. is_staff (и права) — нельзя мастеру/клиенту с записями
+        has_perms = (
+            is_staff
+            or is_superuser
+            or (groups and groups.exists())
+            or (user_permissions and user_permissions.exists())
+        )
+        if has_perms and self.instance.pk:
+            Master = apps.get_model('masters', 'Master')
+            if Master.objects.filter(user=self.instance).exists():
+                raise ValidationError({
+                    'is_staff': 'Пользователь имеет профиль мастера и не может быть администратором.'
+                })
+            Appointment = apps.get_model('appointments', 'Appointment')
+            if Appointment.objects.filter(client=self.instance).exists():
+                raise ValidationError({
+                    'is_staff': 'Пользователь имеет записи как клиент и не может быть администратором.'
+                })
+
+        return cleaned_data
 
 
 class ProfileEditForm(BootstrapFormMixin, forms.ModelForm):
