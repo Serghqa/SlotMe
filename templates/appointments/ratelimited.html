@@ -1,8 +1,29 @@
 {% extends "base.html" %}
 {% block title %}Слишком много запросов — SlotMe{% endblock title %}
+
 {% block content %}
-<div class="alert alert-warning">
-    <h4>Слишком много запросов</h4>
-    <p>Попробуйте позже.</p>
+<div class="row justify-content-center my-5">
+    <div class="col-md-6 col-lg-5">
+        <div class="card shadow-sm p-4 text-center">
+            <i class="bi bi-exclamation-triangle display-4 text-warning mb-3"></i>
+            <h2 class="mb-3 fw-bold">Слишком много запросов</h2>
+            <p class="text-muted">
+                Вы сделали слишком много попыток записи за короткое время.
+                Попробуйте позже (через час) или свяжитесь с администратором.
+            </p>
+
+            {% if admin_phones %}
+                <div class="alert alert-info small text-start mt-3">
+                    <i class="bi bi-telephone"></i>
+                    <strong>Связаться с администратором:</strong><br>
+                    {% for phone in admin_phones %}
+                        <a href="tel:{{ phone }}">{{ phone }}</a>{% if not forloop.last %}<br>{% endif %}
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            <a href="{% url 'home' %}" class="btn btn-primary mt-3">На главную</a>
+        </div>
+    </div>
 </div>
 {% endblock content %}
