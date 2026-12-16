@@ -21,8 +21,6 @@ from .services import create_appointment, prepare_booking_context
 Master = apps.get_model('masters', 'Master')
 ScheduleException = apps.get_model('masters', 'ScheduleException')
 
-WORKING_DAYS_HORIZON = settings.WORKING_DAYS_HORIZON
-WORKING_DAYS_LOOKBACK = settings.WORKING_DAYS_LOOKBACK
 
 
 @login_required
@@ -181,8 +179,8 @@ def master_schedule_view(request):
     today = timezone.localdate()
     working_dates = get_working_dates(
         master,
-        start_date=today - timedelta(days=WORKING_DAYS_LOOKBACK),
-        days_ahead=WORKING_DAYS_HORIZON + WORKING_DAYS_LOOKBACK,
+        start_date=today - timedelta(days=settings.WORKING_DAYS_LOOKBACK),
+        days_ahead=settings.WORKING_DAYS_HORIZON + settings.WORKING_DAYS_LOOKBACK,
     )
     working_dates_json = json.dumps(working_dates)
 

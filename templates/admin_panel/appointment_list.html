@@ -74,11 +74,11 @@
                         <td>{{ appointment.start_datetime|date:"H:i" }}-{{ appointment.end_datetime|date:"H:i" }}</td>
                         <td>
                             {% if appointment.client %}
-                                <a href="{% nav_deeper 'admin_panel:user_detail' appointment.client.id %}" class="text-decoration-none">
+                                 <a href="{% url 'admin_panel:user_detail' appointment.client.id %}?date={{ appointment.start_datetime|date:'Y-m-d' }}&return_url={{ request.get_full_path|urlencode }}" class="text-decoration-none">
                                     {{ appointment.client_name_display }}
                                 </a>
                             {% else %}
-                                <a href="{% nav_deeper 'admin_panel:guest_detail' appointment.id %}" class="text-decoration-none">
+                                <a href="{% url 'admin_panel:guest_detail' appointment.id %}?date={{ appointment.start_datetime|date:'Y-m-d' }}&return_url={{ request.get_full_path|urlencode }}" class="text-decoration-none">
                                     {{ appointment.client_name_display }} <span class="text-muted small">(гость)</span>
                                 </a>
                             {% endif %}

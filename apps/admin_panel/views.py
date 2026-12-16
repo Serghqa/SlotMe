@@ -16,6 +16,7 @@ from apps.core.choices import StatusChoices, WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_next_url, get_url_with_params, get_return_url_and_label, get_return_url
 from apps.masters.forms import ScheduleExceptionForm
 from apps.services.utils import get_available_services, filter_by_category_slug
+from .utils import get_appointments_for_date
 
 
 Appointment = apps.get_model('appointments', 'Appointment')
@@ -413,26 +414,14 @@ def admin_user_detail_view(request, user_id):
         reverse('admin_panel:appointment_list')
     )
 
-    selected_date = timezone.localdate()
     client_appointments = None
     appointment_dates_json = '[]'
+    selected_date = timezone.localdate()
 
     if user_obj.is_client:
-        date_str = request.GET.get('date')
-
-        if date_str:
-            try:
-                selected_date = datetime.fromisoformat(date_str).date()
-            except ValueError:
-                selected_date = timezone.localdate()
-                date_str = selected_date.isoformat()
-
-        client_appointments = Appointment.objects.filter(client=user_obj, start_datetime__date=selected_date)\
-            .select_related('master__user', 'service')\
-                .order_by('-start_datetime')
-
-        dates_queryset = Appointment.objects.filter(client=user_obj).dates('start_datetime', 'day')
-        appointment_dates_json = json.dumps([d.isoformat() for d in dates_queryset])
+        base_queryset = Appointment.objects.filter(client=user_obj).select_related('master__user', 'service')
+        client_appointments, selected_date, appointment_dates_json = get_appointments_for_date(request, base_queryset)
+        client_appointments = client_appointments.order_by('-start_datetime')
 
     context = {
         'user_obj': user_obj,
@@ -465,10 +454,17 @@ def admin_guest_detail_view(request, appointment_id):
             )
         )
 
+    base_queryset = Appointment.objects.filter(guest_phone=appointment.guest_phone).select_related('master__user', 'service')
+    guest_appointments, selected_date, appointment_dates_json = get_appointments_for_date(request, base_queryset)
+    guest_appointments = guest_appointments.order_by('-start_datetime')
+
     context = {
         'guest_name': appointment.guest_name,
         'guest_phone': appointment.guest_phone,
         'user_obj': None,
+        'guest_appointments': guest_appointments,
+        'selected_date': selected_date,
+        'appointment_dates_json': appointment_dates_json,
         'return_url': return_url,
         'return_url_label': return_url_label
     }

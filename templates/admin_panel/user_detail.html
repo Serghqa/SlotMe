@@ -48,60 +48,11 @@
             </a>
         </div>
     {% elif user_obj.is_client %}
-        <div class="card shadow-sm mt-4" id="client-appointments">
-            <div class="card-header bg-light d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">Записи клиента</h5>
-                <form method="get" action="" id="client-date-filter" class="d-flex align-items-end gap-2">
-                    <div>
-                        <label for="client-datepicker" class="form-label small fw-bold mb-0">Дата</label>
-                        <input type="text" name="date" id="client-datepicker"
-                               class="form-control form-control-sm"
-                               value="{{ selected_date|date:'Y-m-d' }}" readonly>
-                    </div>
-                    {% include "includes/flatpickr_datepicker.html" with input_id="client-datepicker" form_id="client-date-filter" default_date=selected_date|date:"Y-m-d" working_dates_json=appointment_dates_json only_highlight=True disable_mobile=True %}
-                </form>
-            </div>
-            {% if client_appointments %}
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Дата</th>
-                                <th>Время</th>
-                                <th>Мастер</th>
-                                <th>Услуга</th>
-                                <th>Стоимость</th>
-                                <th>Статус</th>
-                                <th class="col-actions">Действия</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for appointment in client_appointments %}
-                                <tr>
-                                    <td>{{ appointment.start_datetime|date:"d.m.Y" }}</td>
-                                    <td class="text-nowrap">
-                                        {{ appointment.start_datetime|date:"H:i" }}–{{ appointment.end_datetime|date:"H:i" }}
-                                    </td>
-                                    <td>{{ appointment.master.user.name_display }}</td>
-                                    <td>{{ appointment.service.name }}</td>
-                                    <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
-                                    <td>
-                                        {% include "includes/status_badge.html" with appointment=appointment %}
-                                    </td>
-                                    <td>
-                                        {% include "includes/appointment_actions.html" with appointment=appointment %}
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% render_pagination client_appointments %}
-            {% else %}
-                <div class="card-body text-muted">На {{ selected_date|date:"d.m.Y" }} записей нет.</div>
-            {% endif %}
-        </div>
+        {% include "includes/appointments_by_date.html" with appointments=client_appointments title="Записи клиента" date_filter_id="client-date-filter" datepicker_id="client-datepicker" card_id="client-appointments" %}
     {% endif %}
+{% endif %}
+{% if not user_obj %}
+    {% include "includes/appointments_by_date.html" with appointments=guest_appointments title="Записи гостя" date_filter_id="guest-date-filter" datepicker_id="guest-datepicker" card_id="guest-appointments" %}
 {% endif %}
 {% include "includes/appointment_action_modal.html" %}
 {% endblock content %}

@@ -15,8 +15,6 @@ Appointment = apps.get_model('appointments', 'Appointment')
 Master = apps.get_model('masters', 'Master')
 User = apps.get_model('users', 'User')
 
-MAX_ACTIVE_APPOINTMENTS = settings.MAX_ACTIVE_APPOINTMENTS
-
 
 def get_params_for_book(query_dict: QueryDict) -> tuple[str | None, str | None, str | None]:
     """Получение параметров из request.POST или request.GET для записи на услугу."""
@@ -48,40 +46,25 @@ def set_start_datetime(date_str, time_str):
     return start_datetime
 
 
-def check_appointment_limit(client=None, guest_phone='') -> tuple[bool, str]:
+def check_appointment_limit(client=None) -> tuple[bool, str]:
     """
-    Проверяет, не превышен ли лимит активных (будущих) записей.
-
-    Лимит един для всех — MAX_ACTIVE_APPOINTMENTS (по умолчанию 3).
-    Считаются только записи со статусом BOOKED и start_datetime >= now.
-
-    Args:
-        client: экземпляр User (для авторизованного клиента) или None.
-        guest_phone: телефон гостя (строка) или ''.
-
-    Returns:
-        tuple[bool, str]:
-        - (True, '') — лимит не превышен, можно записываться.
-        - (False, error_message) — лимит превышен, текст ошибки для пользователя.
+    Проверяет лимит активных (будущих) записей.
+    Только для авторизованных клиентов (client).
+    Гости — не ограничиваются (защита — @ratelimit по IP).
     """
-    if client is not None:
-        queryset = Appointment.objects.filter(client=client)
-        who = 'У вас'
-    elif guest_phone:
-        queryset = Appointment.objects.filter(guest_phone=guest_phone)
-        who = 'На этот телефон'
-    else:
+    if client is None:
         return True, ''
 
-    active_count = queryset.filter(
+    active_count = Appointment.objects.filter(
+        client=client,
         status=StatusChoices.BOOKED,
         start_datetime__gte=timezone.now(),
     ).count()
 
-    if active_count >= MAX_ACTIVE_APPOINTMENTS:
+    if active_count >= settings.MAX_ACTIVE_APPOINTMENTS:
         return False, (
-            f'{who} уже {active_count} активных записей. '
-            f'Максимум — {MAX_ACTIVE_APPOINTMENTS}. '
+            f'У вас уже {active_count} активных записей. '
+            f'Максимум — {settings.MAX_ACTIVE_APPOINTMENTS}. '
             f'Отмените одну из них, чтобы записаться снова.'
         )
     return True, ''
@@ -111,6 +94,11 @@ def create_appointment(
         with transaction.atomic():
             master = Master.objects.select_for_update().get(pk=master.pk)
 
+            if client is not None:
+                can_book, error = check_appointment_limit(client=client)
+                if not can_book:
+                    return None, error
+
             if not master.is_available:
                 return None, 'Мастер недоступен для записи.'
 
@@ -120,10 +108,6 @@ def create_appointment(
             if not master.services.filter(id=service.id).exists():
                 return None, 'Мастер не оказывает эту услугу.'
 
-            # --- Лимит активных записей ---
-            can_book, error = check_appointment_limit(client=client, guest_phone=guest_phone)
-            if not can_book:
-                return None, error
 
             error, available = get_available_slots(master, start_datetime.date(), service)
 
