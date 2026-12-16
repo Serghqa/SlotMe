@@ -41,7 +41,7 @@ class CustomUserManager(BaseUserManager):
 
 class User(UserValidationMixin, AbstractUser):
     username = None
-    email = models.EmailField(verbose_name='Электронная почта')
+    email = models.EmailField(unique=True, verbose_name='Электронная почта')
     phone = PhoneNumberField(verbose_name='Телефон')
     first_name = models.CharField(max_length=30, verbose_name='Имя')
 
