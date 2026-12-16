@@ -1,7 +1,7 @@
 import json
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from apps.core.decorators import admin_required
@@ -128,6 +128,7 @@ def appointment_list_view(request):
     date_str = request.GET.get('date')
     master_id = request.GET.get('master_id')
     status = request.GET.get('status')
+    q = request.GET.get('q', '').strip()
 
     valid_statuses = [s[0] for s in StatusChoices.choices]
 
@@ -152,6 +153,19 @@ def appointment_list_view(request):
     else:
         status = ''
 
+    # --- Поиск по телефону/email/имени ---
+    if q:
+        appointments_queryset = appointments_queryset.filter(
+            Q(client__email__icontains=q)
+            | Q(client__phone__icontains=q)
+            | Q(client__first_name__icontains=q)
+            | Q(guest_phone__icontains=q)
+            | Q(guest_name__icontains=q)
+            | Q(master__user__email__icontains=q)
+            | Q(master__user__phone__icontains=q)
+            | Q(master__user__first_name__icontains=q)
+        )
+
     page = request.GET.get('page', 1)
     appointments_page = get_paginated_page(appointments_queryset, page, 10)
 
@@ -164,6 +178,7 @@ def appointment_list_view(request):
         'selected_date': date_str or '',
         'selected_master_id': master_id or '',
         'selected_status': status or '',
+        'search_query': q,
         'status_choices': StatusChoices.choices,
         'now': now,
     }

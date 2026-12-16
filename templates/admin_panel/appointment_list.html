@@ -8,12 +8,19 @@
 
 <!-- Фильтры -->
 <form method="get" class="row g-3 mb-4 align-items-end" id="filter-form">
-    <div class="col-sm-6 col-md-3">
-        <label for="datepicker-admin" class="form-label small fw-bold">Дата</label>
-        <input type="text" name="date" id="datepicker-admin" class="form-control" value="{{ selected_date|default:'' }}" placeholder="Все даты" readonly>
-        {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-admin" form_id="filter-form" default_date=selected_date disable_mobile=True %}
+    <div class="col-sm-6 col-md-2">
+        <label for="search" class="form-label small fw-bold">Поиск</label>
+        <input type="text" name="q" id="search" class="form-control"
+               value="{{ search_query|default:'' }}"
+               placeholder="Телефон, email, имя">
     </div>
     <div class="col-sm-6 col-md-3">
+        <label for="datepicker-admin" class="form-label small fw-bold">Дата</label>
+        <input type="text" name="date" id="datepicker-admin" class="form-control"
+               value="{{ selected_date|default:'' }}" placeholder="Все даты" readonly>
+        {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-admin" form_id="filter-form" default_date=selected_date disable_mobile=True %}
+    </div>
+    <div class="col-sm-6 col-md-2">
         <label for="master_id" class="form-label small fw-bold">Мастер</label>
         <select name="master_id" id="master_id" class="form-select">
             <option value="">Все мастера</option>
@@ -24,7 +31,7 @@
             {% endfor %}
         </select>
     </div>
-    <div class="col-sm-6 col-md-3">
+    <div class="col-sm-6 col-md-2">
         <label for="status" class="form-label small fw-bold">Статус</label>
         <select name="status" id="status" class="form-select">
             <option value="">Все статусы</option>
@@ -43,7 +50,7 @@
     </div>
 </form>
 
-{% if not selected_date and not selected_master_id and not selected_status %}
+{% if not selected_date and not selected_master_id and not selected_status and not search_query %}
     <div class="alert alert-info small py-2 mb-3">
         <i class="bi bi-info-circle"></i> Показаны все записи. Используйте фильтры для уточнения.
     </div>
@@ -74,7 +81,7 @@
                         <td>{{ appointment.start_datetime|date:"H:i" }}-{{ appointment.end_datetime|date:"H:i" }}</td>
                         <td>
                             {% if appointment.client %}
-                                 <a href="{% url 'admin_panel:user_detail' appointment.client.id %}?date={{ appointment.start_datetime|date:'Y-m-d' }}&return_url={{ request.get_full_path|urlencode }}" class="text-decoration-none">
+                                <a href="{% url 'admin_panel:user_detail' appointment.client.id %}?date={{ appointment.start_datetime|date:'Y-m-d' }}&return_url={{ request.get_full_path|urlencode }}" class="text-decoration-none">
                                     {{ appointment.client_name_display }}
                                 </a>
                             {% else %}
@@ -84,14 +91,14 @@
                             {% endif %}
                         </td>
                         <td>
-                            <a href="{% nav_deeper 'admin_panel:user_detail' appointment.master.user.id %}" class="text-decoration-none">
+                            <a href="{% url 'admin_panel:user_detail' appointment.master.user.id %}" class="text-decoration-none">
                                 {{ appointment.master.user.name_display }}
                             </a>
                         </td>
                         <td>{{ appointment.service.name }}</td>
                         <td class="fw-bold text-primary">{{ appointment.service.price_display }}</td>
                         <td>
-                            {% include "includes/status_badge.html" %}
+                            {% include "includes/status_badge.html" with appointment=appointment %}
                         </td>
                         <td>
                             {% include "includes/appointment_actions.html" with appointment=appointment %}
@@ -101,10 +108,10 @@
             </tbody>
         </table>
     </div>
-    <!-- БЛОК ПАГИНАЦИИ BOOTSTRAP -->
     {% render_pagination appointments %}
 {% else %}
     <div class="alert alert-info shadow-sm mb-0">Записей не найдено.</div>
 {% endif %}
+
 {% include "includes/appointment_action_modal.html" %}
 {% endblock content %}
