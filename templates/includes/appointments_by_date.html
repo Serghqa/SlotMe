@@ -1,13 +1,16 @@
 {# Ожидает: appointments, title, date_filter_id, datepicker_id, card_id, selected_date, appointment_dates_json #}
 <div class="card shadow-sm mb-4" id="{{ card_id }}">
-    <div class="card-header bg-light d-flex justify-content-between align-items-center">
-        <h5 class="mb-0">{{ title }}</h5>
-        <form method="get" action="" id="{{ date_filter_id }}" class="d-flex align-items-end gap-2">
-            <div>
-                <label for="{{ datepicker_id }}" class="form-label small fw-bold mb-0">Дата</label>
-                <input type="text" name="date" id="{{ datepicker_id }}"
+    <div class="card-header bg-light py-3">
+        <h5 class="mb-2">{{ title }}</h5>
+        <form method="get" action="" id="{{ date_filter_id }}" class="row g-2">
+            <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+                <label for="{{ datepicker_id }}" class="form-label small text-muted mb-1">Дата</label>
+                <input type="text"
+                       name="date"
+                       id="{{ datepicker_id }}"
                        class="form-control form-control-sm"
-                       value="{{ selected_date|date:'Y-m-d' }}" readonly>
+                       value="{{ selected_date|date:'Y-m-d' }}"
+                       readonly>
             </div>
             {% include "includes/flatpickr_datepicker.html" with input_id=datepicker_id form_id=date_filter_id default_date=selected_date|date:"Y-m-d" working_dates_json=appointment_dates_json only_highlight=True disable_mobile=True %}
         </form>

@@ -4,36 +4,45 @@
 {% block title %}Расписание — SlotMe{% endblock title %}
 
 {% block content %}
-<div class="row align-items-md-end align-items-center mb-4 g-3">
-    <div class="col-10 col-md">
+<div class="row align-items-md-end mb-4 g-3">
+    <div class="col-12 col-md">
         <h2 class="mb-0">Моё расписание</h2>
     </div>
-    <div class="col-12 col-md-auto">
-        <form method="get" action="" id="date-filter-form" class="d-flex gap-2 align-items-end">
-            <label for="date" class="form-label d-none d-md-block small mb-1">Выберите дату:</label>
-            <input type="text" name="date" id="datepicker-master" class="form-control"
-                value="{{ raw_date_str|default:'' }}"
-                placeholder="Выберите дату"
-                readonly>
-            {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-master" form_id="date-filter-form" default_date=raw_date_str working_dates_json=working_dates_json only_highlight=True disable_mobile=True %}
-        </form>
-    </div>
-    <div class="col-12 col-md-auto d-flex justify-content-md-end justify-content-center align-items-center gap-2">
-        <div class="btn-group">
-            <a href="?date={{ prev_date|date:'Y-m-d' }}" class="btn btn-outline-primary">
-                {{ prev_date|date:"d.m" }} <i class="bi bi-arrow-left-short"></i>
-            </a>
-            <span class="btn btn-primary disabled text-white fw-bold">{{ selected_date|date:"d.m.Y" }}</span>
-            <a href="?date={{ next_date|date:'Y-m-d' }}" class="btn btn-outline-primary">
-                <i class="bi bi-arrow-right-short"></i> {{ next_date|date:"d.m" }}
-            </a>
+    <!-- Блок управления датой -->
+    <div class="col-auto">
+        <div class="d-flex flex-column flex-md-row align-items-stretch align-items-md-end gap-2">
+            <!-- Выбор даты -->
+            <form method="get" action="" id="date-filter-form">
+                <label for="datepicker-master" class="form-label small text-muted mb-1">Выберите дату:</label>
+                <input type="text"
+                    name="date"
+                    id="datepicker-master"
+                    class="form-control flatpickr-input"
+                    value="{{ raw_date_str|default:'' }}"
+                    placeholder="Выберите дату"
+                    readonly>
+                {% include "includes/flatpickr_datepicker.html" with input_id="datepicker-master" form_id="date-filter-form" default_date=raw_date_str working_dates_json=working_dates_json only_highlight=True disable_mobile=True %}
+            </form>
+
+            <!-- Кнопки переключения дней и сброса -->
+            <div class="d-flex align-items-center gap-2">
+                <div class="btn-group flex-grow-1">
+                    <a href="?date={{ prev_date|date:'Y-m-d' }}" class="btn btn-outline-primary">
+                        {{ prev_date|date:"d.m" }} <i class="bi bi-arrow-left-short"></i>
+                    </a>
+                    <span class="btn btn-primary disabled text-white fw-bold">{{ selected_date|date:"d.m.Y" }}</span>
+                    <a href="?date={{ next_date|date:'Y-m-d' }}" class="btn btn-outline-primary">
+                        <i class="bi bi-arrow-right-short"></i> {{ next_date|date:"d.m" }}
+                    </a>
+                </div>
+                <a href="{% url 'appointments:master_schedule' %}"
+                    class="btn btn-outline-secondary"
+                    title="Сбросить дату"
+                    aria-label="Сбросить дату">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+            </div>
         </div>
-        <a href="{% url 'appointments:master_schedule' %}"
-            class="btn btn-outline-secondary"
-            title="Сбросить дату"
-            aria-label="Сбросить дату">
-            <i class="bi bi-x-lg"></i>
-        </a>
     </div>
 </div>
 

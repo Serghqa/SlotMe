@@ -8,21 +8,42 @@ from django.db.models import Q
 
 class BootstrapFormMixin:
     """
-    Миксин для добавления классов Bootstrap к полям формы и отображения ошибок.
+    Миксин для добавления классов Bootstrap к полям формы,
+    атрибутов autocomplete и отображения ошибок валидации.
     """
+    AUTOCOMPLETE_MAP = {
+        'first_name': 'given-name',
+        'guest_name': 'given-name',
+        'last_name': 'family-name',
+        'email': 'email',
+        'username': 'username',
+        'phone': 'tel',
+        'guest_phone': 'tel',
+        'password': 'current-password',
+        'old_password': 'current-password',
+        'password1': 'new-password',
+        'password2': 'new-password',
+        'new_password1': 'new-password',
+        'new_password2': 'new-password',
+    }
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.fields.values():
+        for name, field in self.fields.items():
             widget = field.widget
-            if 'class' in widget.attrs:
-                continue
 
-            if isinstance(widget, (forms.CheckboxInput, forms.RadioSelect)):
-                widget.attrs['class'] = 'form-check-input'
-            elif isinstance(widget, forms.Select):
-                widget.attrs['class'] = 'form-select'
-            else:
-                widget.attrs['class'] = 'form-control'
+            # 1. Проставляем стандартный autocomplete для автозаполнения браузером
+            if name in self.AUTOCOMPLETE_MAP:
+                widget.attrs.setdefault('autocomplete', self.AUTOCOMPLETE_MAP[name])
+
+            # 2. Добавляем CSS-классы Bootstrap, если класс ещё не задан вручную
+            if 'class' not in widget.attrs:
+                if isinstance(widget, (forms.CheckboxInput, forms.RadioSelect)):
+                    widget.attrs['class'] = 'form-check-input'
+                elif isinstance(widget, forms.Select):
+                    widget.attrs['class'] = 'form-select'
+                else:
+                    widget.attrs['class'] = 'form-control'
 
     def add_error(self, field, error):
         super().add_error(field, error)

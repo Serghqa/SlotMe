@@ -91,7 +91,7 @@
                             {% endif %}
                         </td>
                         <td>
-                            <a href="{% url 'admin_panel:user_detail' appointment.master.user.id %}" class="text-decoration-none">
+                            <a href="{% nav_deeper 'admin_panel:user_detail' appointment.master.user.id %}" class="text-decoration-none">
                                 {{ appointment.master.user.name_display }}
                             </a>
                         </td>
