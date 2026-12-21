@@ -42,7 +42,7 @@ class CustomUserManager(BaseUserManager):
 class User(UserValidationMixin, AbstractUser):
     username = None
     email = models.EmailField(unique=True, verbose_name='Электронная почта')
-    phone = PhoneNumberField(verbose_name='Телефон')
+    phone = PhoneNumberField(unique=True, verbose_name='Телефон')
     first_name = models.CharField(max_length=30, verbose_name='Имя')
 
     USERNAME_FIELD = 'email'
@@ -59,8 +59,12 @@ class User(UserValidationMixin, AbstractUser):
                 name='unique_user_email',
                 violation_error_message='Пользователь с таким email уже существует.'
             ),
+            models.UniqueConstraint(
+                'phone',
+                name='unique_user_phone',
+                violation_error_code='Пользователь с таким телефоном уже зарегистрирован.'
+            ),
         ]
-
 
     def __str__(self):
         return self.name_display or 'Без имени'
