@@ -62,7 +62,7 @@ class User(UserValidationMixin, AbstractUser):
             models.UniqueConstraint(
                 'phone',
                 name='unique_user_phone',
-                violation_error_code='Пользователь с таким телефоном уже зарегистрирован.'
+                violation_error_message='Пользователь с таким телефоном уже зарегистрирован.'
             ),
         ]
 
