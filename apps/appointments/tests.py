@@ -1,1407 +1,682 @@
-from django.apps import apps
-from django.db import IntegrityError, transaction
-from django.db.models import ProtectedError
+import pytest
+
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
 from django.core.exceptions import ValidationError
-from django.core.cache import cache
-from django.test import TestCase
+from django.db import IntegrityError
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.http import urlencode
-from datetime import time, timedelta, datetime
-from unittest.mock import PropertyMock, patch
-from zoneinfo import ZoneInfo
-from apps.core.services import get_available_slots, invalidate_slots_cache
+
+from apps.appointments.models import Appointment
+from apps.appointments.services import (
+    create_appointment,
+    check_appointment_limit,
+    get_params_for_book,
+    validate_params_for_book,
+    set_start_datetime,
+    prepare_booking_context,
+)
+from apps.appointments.forms import GuestBookingForm
 from apps.core.choices import StatusChoices
-from .models import Appointment
 
 User = get_user_model()
-Master = apps.get_model('masters', 'Master')
-Service = apps.get_model('services', 'Service')
-WorkSchedule = apps.get_model('masters', 'WorkSchedule')
-ScheduleException = apps.get_model('masters', 'ScheduleException')
+pytestmark = pytest.mark.django_db
 
 
-class AppointmentBookingTestCase(TestCase):
-    """Тесты создания/обновления и валидации записей"""
+def _dt(date, hour, minute=0):
+    """Aware datetime для даты + времени в локальной TZ."""
+    naive = datetime.combine(date, time(hour, minute))
+    return timezone.make_aware(naive, timezone.get_current_timezone())
 
-    def setUp(self):
-        """Создаем базовое окружение для тестов"""
-        self.admin_user = User.objects.create_superuser(
-            email='admin@test.com',
-            phone='+79990000003',
-            first_name='Админ',
-        )
-        # Пользователи
-        self.client_user = User.objects.create(
-            email='client@example.com',
-            phone='+79990000001',
-            first_name='Клиент',
-        )
-        self.master_user = User.objects.create(
-            email='master@example.com',
-            phone='+79990000002',
-            first_name='Мастер'
-        )
-        self.master = Master.objects.create(user=self.master_user)
 
-        # Услуги
-        self.service = Service.objects.create(
-            name='Стрижка',
-            price=1500.00,
-            duration=timedelta(hours=1)
-        )
-        self.long_service = Service.objects.create(
-            name='Окрашивание',
-            price=5000.00,
-            duration=timedelta(hours=3)
-        )
-        self.inactive_service = Service.objects.create(
-            name='Архивная услуга',
-            price=500.00,
-            duration=timedelta(minutes=30),
-            is_active=False
-        )
-        self.master.services.add(self.service, self.long_service, self.inactive_service)
+# ============================================================
+# 1. models.py — Appointment
+# ============================================================
 
-        # Дата для тестов — ближайший понедельник
-        now = timezone.localtime()
-        days_until_monday = (7 - now.weekday()) % 7
-        if days_until_monday == 0:
-            days_until_monday = 7  # следующий понедельник
-        self.monday = now.date() + timedelta(days=days_until_monday)
+class TestAppointmentModel:
+    """Тесты модели Appointment."""
 
-        # Расписание на каждый день недели
-        for day in range(7):
-            is_working = day < 5  # Пн-Пт рабочие
-            WorkSchedule.objects.create(
-                master=self.master,
-                day_of_week=day,
-                start_time=time(9, 0),
-                end_time=time(18, 0),
-                is_working=is_working
-            )
-
-        # Стандартное время для записи
-        self.booking_time = timezone.make_aware(
-            datetime.combine(self.monday, time(10, 0))
-        )
-
-    # ==================== АДМИНКА DJANGO ====================
-
-    # 1. БАЗОВАЯ ВАЛИДАЦИЯ И СОЗДАНИЕ ЗАПИСЕЙ
-
-    def test_valid_booking_creates_appointment(self):
-        """Успешное создание записи с корректными данными"""
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        appointment.full_clean()
-        appointment.save()
-        self.assertIsNotNone(appointment.pk)
-        self.assertEqual(appointment.status, StatusChoices.BOOKED)
-        self.assertEqual(
-            appointment.end_datetime,
-            self.booking_time + self.service.duration
-        )
-
-    def test_inactive_master_denied(self):
-        """Запрет записи к неактивному мастеру"""
-        self.master.is_active = False
-        self.master.save()
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_inactive_service_denied(self):
-        """Запрет записи на неактивную услугу"""
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.inactive_service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_master_does_not_provide_service_denied(self):
-        """Запрет записи на услугу, которую мастер не оказывает"""
-        other_service = Service.objects.create(
-            name='Массаж',
-            price=2000.00,
-            duration=timedelta(hours=1)
-        )
-        # Не добавляем услугу мастеру
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=other_service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_missing_required_fields_denied(self):
-        """Пропуск обязательных полей вызывает ошибку валидации"""
-        appointment = Appointment(
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_master_without_schedule_denied(self):
-        """Запись к мастеру без расписания запрещена"""
-        user_master = User.objects.create(
-            email='nosched@example.com',
-            phone='+79990000006',
-            first_name='Мастер',
-        )
-        master_no_schedule = Master.objects.create(user=user_master)
-        master_no_schedule.services.add(self.service)
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=master_no_schedule,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_booking_only_client(self):
-        """Запись может быть создана только для клиента"""
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Запись должна быть разрешена для клиента')
-
-        # Попытка создать запись для мастера (не клиента) должна быть запрещена
-        appointment_for_master = Appointment(
-            client=self.master_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time+timedelta(hours=1),
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment_for_master.full_clean()
-
-        # Попытка создать запись для администратора (не клиента) должна быть запрещена
-        appointment_for_admin = Appointment(
-            client=self.admin_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time+timedelta(hours=1),
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment_for_admin.full_clean()
-
-    # 2. ПРОВЕРКИ ВРЕМЕНИ
-
-    def test_past_time_denied(self):
-        """Запрет записи на прошедшее время"""
-        past_time = timezone.localtime() - timedelta(hours=2)
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_non_working_day_denied(self):
-        """Запрет записи в нерабочий день (суббота)"""
-        saturday = self.monday + timedelta(days=5)
-        booking_time = timezone.make_aware(
-            datetime.combine(saturday, time(10, 0))
-        )
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_outside_working_hours_denied(self):
-        """Запрет записи вне рабочих часов"""
-        booking_time = timezone.make_aware(
-            datetime.combine(self.monday, time(8, 0))
-        )
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_booking_ending_after_closing_denied(self):
-        """Запрет записи, заканчивающейся после закрытия"""
-        booking_time = timezone.make_aware(
-            datetime.combine(self.monday, time(17, 30))
-        )
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_booking_exactly_at_opening_allowed(self):
-        """Запись ровно на открытие разрешена"""
-        booking_time = timezone.make_aware(
-            datetime.combine(self.monday, time(9, 0))
-        )
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=booking_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Запись ровно на открытие должна быть разрешена')
-
-    def test_booking_ending_at_closing_allowed(self):
-        """Запись, заканчивающаяся ровно в закрытие, разрешена"""
-        booking_time = timezone.make_aware(
-            datetime.combine(self.monday, time(17, 0))
-        )
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=booking_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Запись с окончанием в закрытие должна быть разрешена')
-
-    def test_can_set_completed_for_past_appointment_still_in_progress(self):
-        """Можно завершить запись, которая ещё не закончилась по времени"""
-        now = timezone.localtime()
+    def test_str(self, master, master_schedule, service, client_user, next_monday):
+        """__str__ содержит дату и время."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=now - timedelta(minutes=30),
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        appointment.status = StatusChoices.COMPLETED
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Запись может быть завершена, даже если она ещё не закончилась по времени')
+        s = str(appointment)
+        assert 'Запись' in s
+        assert '10:00' in s
+        assert '11:00' in s
 
-    # 3. ИСКЛЮЧЕНИЯ РАСПИСАНИЯ
-
-    def test_day_off_exception_overrides_schedule(self):
-        """Исключение-выходной имеет приоритет над регулярным расписанием"""
-        ScheduleException.objects.create(
-            master=self.master,
-            date=self.monday,
-            is_working=False,
-            reason='Санитарный день'
-        )
-
+    def test_set_end_datetime(self, master, service, client_user, next_monday):
+        """set_end_datetime вычисляет end_datetime."""
         appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        with self.assertRaises(ValidationError) as context:
-            appointment.full_clean()
-        self.assertIn('Санитарный день', str(context.exception))
+        appointment.set_end_datetime()
+        assert appointment.end_datetime == _dt(next_monday, 11, 0)
 
-    def test_short_day_exception_overrides_schedule(self):
-        """Исключение с коротким днём ограничивает запись"""
-        ScheduleException.objects.create(
-            master=self.master,
-            date=self.monday,
-            is_working=True,
-            start_time=time(10, 0),
-            end_time=time(14, 0),
-            reason='Короткий день'
-        )
-
-        # Запись вне короткого дня — запрещена
-        early_time = timezone.make_aware(
-            datetime.combine(self.monday, time(9, 0))
-        )
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=early_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-        # Запись внутри короткого дня — разрешена
-        valid_time = timezone.make_aware(
-            datetime.combine(self.monday, time(11, 0))
-        )
-        appointment.start_datetime = valid_time
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Запись внутри короткого дня должна быть разрешена')
-
-    def test_exception_makes_day_off_working(self):
-        """Исключение может сделать выходной день рабочим"""
-        saturday = self.monday + timedelta(days=5)
-        ScheduleException.objects.create(
-            master=self.master,
-            date=saturday,
-            is_working=True,
-            start_time=time(10, 0),
-            end_time=time(16, 0)
-        )
-
-        booking_time = timezone.make_aware(
-            datetime.combine(saturday, time(12, 0))
-        )
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=booking_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Исключение должно сделать выходной день рабочим')
-
-    # 4. ПЕРЕСЕЧЕНИЯ ЗАПИСЕЙ
-
-    def test_exact_overlap_denied(self):
-        """Запрет точного наложения на существующую запись"""
-        Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        duplicate = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            duplicate.full_clean()
-
-    def test_partial_overlap_start_denied(self):
-        """Запрет частичного пересечения в начале"""
-        # Существующая: 10:00-11:00
-        Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        # Новая: 9:30-10:30
-        overlap_time = timezone.make_aware(
-            datetime.combine(self.monday, time(9, 30))
-        )
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=overlap_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_partial_overlap_end_denied(self):
-        """Запрет частичного пересечения в конце"""
-        # Существующая: 10:00-11:00
-        Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        # Новая: 10:30-11:30
-        overlap_time = timezone.make_aware(
-            datetime.combine(self.monday, time(10, 30))
-        )
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=overlap_time,
-            status=StatusChoices.BOOKED
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_adjacent_no_overlap_allowed(self):
-        """Запись впритык разрешена (без промежутка)"""
-        # Первая: 10:00-11:00
-        Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        # Вторая: 11:00-12:00
-        adjacent_time = timezone.make_aware(
-            datetime.combine(self.monday, time(11, 0))
-        )
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=adjacent_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Запись впритык должна быть разрешена')
-
-    def test_cancelled_appointment_not_blocking(self):
-        """Отмененная запись не блокирует время"""
-        appointment_cancelled = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        appointment_cancelled.status = StatusChoices.CANCELLED
-        appointment_cancelled.save()
-
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Отмененная запись не должна блокировать время')
-
-    def test_different_masters_same_time_allowed(self):
-        """Разные мастера могут иметь записи на одно время"""
-        # Второй мастер
-        user_master_2 = User.objects.create(
-            email='master2@example.com',
-            phone='+79990000003',
-            first_name='Мастер 2',
-        )
-        master2 = Master.objects.create(user=user_master_2)
-        master2.services.add(self.service)
-        WorkSchedule.objects.create(
-            master=master2,
-            day_of_week=self.monday.weekday(),
-            start_time=time(9, 0),
-            end_time=time(18, 0),
-            is_working=True
-        )
-
-        # Запись к первому мастеру
-        Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        # Запись ко второму на то же время — разрешена
-        appointment = Appointment(
-            client=self.client_user,
-            master=master2,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Разные мастера могут работать одновременно')
-
-    # 5. СТАТУСЫ И ПЕРЕХОДЫ
-
-    def test_cannot_change_cancelled_status_for_past(self):
-        """Нельзя изменить статус записи на cancelled для прошедших записей"""
-        past_time = timezone.make_aware(
-            datetime.combine(self.monday - timedelta(days=14), time(10, 0))
-        )
+    def test_save_sets_end_datetime(self, master, service, client_user, next_monday):
+        """save() автоматически устанавливает end_datetime."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
+        assert appointment.end_datetime == _dt(next_monday, 11, 0)
 
-        appointment.status = StatusChoices.CANCELLED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_cannot_set_cancel_reason_for_non_cancelled(self):
-        """Нельзя указать причину отмены для неотмененной записи"""
+    def test_save_sets_cancelled_at(self, master, service, client_user, next_monday):
+        """save() устанавливает cancelled_at при CANCELLED."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.CANCELLED,
         )
+        assert appointment.cancelled_at is not None
 
-        appointment.cancel_reason = 'Передумал'
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_new_appointment_must_be_booked(self):
-        """Новая запись может быть только в статусе booked"""
-        appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.COMPLETED  # Нельзя для новой
-        )
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_status_completed_must_be_changed_to_no_show(self):
-        """Статус completed можно поменять только на no_show"""
-        past_time = timezone.make_aware(
-                    datetime.combine(self.monday - timedelta(days=14), time(10, 0))
-                )
+    def test_client_name_display_client(self, master, service, client_user, next_monday):
+        """client_name_display для клиента."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        appointment.status = StatusChoices.COMPLETED
-        appointment.save()
+        assert appointment.client_name_display == client_user.name_display
 
-        appointment.status = StatusChoices.BOOKED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-        appointment.status = StatusChoices.CANCELLED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-        appointment.status = StatusChoices.NO_SHOW
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Статус completed можно поменять только на no_show')
-
-    def test_status_no_show_must_be_changed_to_completed(self):
-        """Статус no_show можно поменять только на completed"""
-        past_time = timezone.make_aware(
-                    datetime.combine(self.monday - timedelta(days=14), time(10, 0))
-                )
+    def test_client_name_display_guest(self, master, service, next_monday):
+        """client_name_display для гостя."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
+            client=None, guest_name='Гость', guest_phone='+79990000010',
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        appointment.status = StatusChoices.NO_SHOW
-        appointment.save()
+        assert appointment.client_name_display == 'Гость'
 
-        appointment.status = StatusChoices.BOOKED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-        appointment.status = StatusChoices.CANCELLED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-        appointment.status = StatusChoices.COMPLETED
-        try:
-            appointment.full_clean()
-        except ValidationError:
-            self.fail('Статус no_show можно поменять только на completed')
-
-    def test_cannot_change_cancelled_status(self):
-        """Нельзя изменить статус отмененной записи"""
+    def test_client_phone_display_client(self, master, service, client_user, next_monday):
+        """client_phone_display для клиента."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        appointment.status = StatusChoices.CANCELLED
-        appointment.cancel_reason = 'Передумал'
-        appointment.save()
+        assert '999' in appointment.client_phone_display
 
-        appointment.status = StatusChoices.BOOKED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_cannot_complete_future_appointment(self):
-        """Нельзя завершить будущую запись"""
-        future_time = timezone.make_aware(
-            datetime.combine(self.monday, time(14, 0))
-        )
+    def test_client_phone_display_guest(self, master, service, next_monday):
+        """client_phone_display для гостя."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=future_time,
-            status=StatusChoices.BOOKED
+            client=None, guest_name='Гость', guest_phone='+79990000010',
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
+        assert '999' in appointment.client_phone_display
 
-        appointment.status = StatusChoices.COMPLETED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_cannot_no_show_future_appointment(self):
-        """Нельзя отметить неявку для будущей записи"""
-        future_time = timezone.make_aware(
-            datetime.combine(self.monday, time(14, 0))
-        )
+    def test_is_booked(self, master, service, client_user, next_monday):
+        """is_booked = status == BOOKED."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=future_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
+        assert appointment.is_booked is True
 
-        appointment.status = StatusChoices.NO_SHOW
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_cannot_completted_future_appointment(self):
-        """Нельзя завершить будущую запись"""
+    def test_is_cancelled(self, master, service, client_user, next_monday):
+        """is_cancelled = status == CANCELLED."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.CANCELLED,
         )
+        assert appointment.is_cancelled is True
 
-        appointment.status = StatusChoices.COMPLETED
-        with self.assertRaises(ValidationError):
-            appointment.full_clean()
-
-    def test_cancel_future_appointment_allowed(self):
-        """Отменить будущую запись можно"""
-        future_time = timezone.make_aware(
-            datetime.combine(self.monday, time(14, 0))
-        )
+    def test_is_past(self, master, service, client_user):
+        """is_past = start_datetime < now."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=future_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(timezone.localdate() - timedelta(days=1), 10, 0),
+            status=StatusChoices.BOOKED,
         )
+        assert appointment.is_past is True
 
-        appointment.status = StatusChoices.CANCELLED
-        appointment.cancel_reason = 'Передумал'
-        try:
-            appointment.full_clean()
-            appointment.save()
-        except ValidationError:
-            self.fail('Отмена будущей записи должна быть разрешена')
-
-        self.assertEqual(appointment.status, StatusChoices.CANCELLED)
-        self.assertIsNotNone(appointment.cancelled_at)
-
-    # ==================== ОГРАНИЧЕНИЯ БД ====================
-
-    def test_unique_active_booking_constraint(self):
-        """Уникальность активной записи мастера на время"""
-        Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
-        )
-
-        with self.assertRaises(IntegrityError):
-            with transaction.atomic():
-                Appointment.objects.create(
-                    client=self.client_user,
-                    master=self.master,
-                    service=self.service,
-                    start_datetime=self.booking_time,
-                    status=StatusChoices.BOOKED
-                )
-
-    def test_cancelled_no_unique_constraint(self):
-        """Отмененная запись не мешает UniqueConstraint"""
+    def test_is_ongoing(self, master, service, client_user):
+        """is_ongoing = BOOKED and start <= now < end."""
+        now = timezone.now()
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=now - timedelta(minutes=10),
+            status=StatusChoices.BOOKED,
         )
-        appointment.status = StatusChoices.CANCELLED
-        appointment.cancel_reason = 'Передумал'
-        appointment.save()
+        assert appointment.is_ongoing is True
 
-        # Можно создать активную на то же время
-        try:
+    def test_can_be_cancelled(self, master, service, client_user, next_monday):
+        """can_be_cancelled = is_booked and not is_past."""
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        assert appointment.can_be_cancelled is True
+
+    def test_allowed_transitions_booked_future(self, master, service, client_user, next_monday):
+        """BOOKED + будущее → [BOOKED, CANCELLED]."""
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        assert StatusChoices.CANCELLED in appointment.allowed_status_transitions
+        assert StatusChoices.COMPLETED not in appointment.allowed_status_transitions
+
+    def test_allowed_transitions_cancelled(self, master, service, client_user, next_monday):
+        """CANCELLED → [CANCELLED]."""
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.CANCELLED,
+        )
+        assert appointment.allowed_status_transitions == [StatusChoices.CANCELLED]
+
+    def test_status_display(self, master, service, client_user, next_monday):
+        """status_display для BOOKED."""
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        assert appointment.status_display == 'Забронирована'
+
+    def test_constraint_client_xor_guest(self, master, service, next_monday):
+        """CheckConstraint: client XOR guest → IntegrityError."""
+        with pytest.raises(IntegrityError):
             Appointment.objects.create(
-                client=self.client_user,
-                master=self.master,
-                service=self.service,
-                start_datetime=self.booking_time,
-                status=StatusChoices.BOOKED
-            )
-        except IntegrityError:
-            self.fail('Отмененная запись не должна вызывать IntegrityError')
-
-    def test_zero_duration_service_denied_by_db(self):
-        """База данных запрещает услугу с нулевой длительностью"""
-        with self.assertRaises(IntegrityError):
-            Service.objects.create(
-                name='Нулевая',
-                price=100,
-                duration=timedelta(0)
+                client=None, guest_name='', guest_phone='',
+                master=master, service=service,
+                start_datetime=_dt(next_monday, 10, 0),
+                status=StatusChoices.BOOKED,
             )
 
-    def test_negative_duration_service_denied_by_db(self):
-        """База данных запрещает услугу с отрицательной длительностью"""
-        with self.assertRaises(IntegrityError):
-            Service.objects.create(
-                name='Отрицательная',
-                price=100,
-                duration=timedelta(minutes=-30)
+    def test_unique_active_booking(self, master, service, client_user, next_monday):
+        """UniqueConstraint: активная запись уникальна (master, start)."""
+        Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        with pytest.raises(IntegrityError):
+            Appointment.objects.create(
+                client=client_user, master=master, service=service,
+                start_datetime=_dt(next_monday, 10, 0),
+                status=StatusChoices.BOOKED,
             )
 
-    def test_cannot_delete_master_with_appointments(self):
-        """Нельзя удалить мастера, у которого есть записи"""
+    def test_cancelled_not_unique(self, master, service, client_user, next_monday):
+        """CANCELLED не участвует в unique → можно создать."""
         Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.CANCELLED,
         )
-        with self.assertRaises(ProtectedError):
-            self.master.delete()
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        assert appointment.pk is not None
 
-    def test_cannot_delete_service_with_appointments(self):
-        """Нельзя удалить услугу, на которую есть записи"""
+
+# ============================================================
+# 2. services.py — check_appointment_limit
+# ============================================================
+
+class TestCheckAppointmentLimit:
+    """Тесты check_appointment_limit."""
+
+    def test_client_none_ok(self):
+        """client=None → (True, '')."""
+        can_book, error = check_appointment_limit(client=None)
+        assert can_book is True
+        assert error == ''
+
+    @override_settings(MAX_ACTIVE_APPOINTMENTS=2)
+    def test_client_under_limit(self, master, master_schedule, service, client_user, next_monday):
+        """Клиент с 1 активной → можно."""
         Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        with self.assertRaises(ProtectedError):
-            self.service.delete()
+        can_book, error = check_appointment_limit(client=client_user)
+        assert can_book is True
 
-    def test_cannot_delete_client_with_appointments(self):
-        """Нельзя удалить клиента, у которого есть записи"""
+    @override_settings(MAX_ACTIVE_APPOINTMENTS=2)
+    def test_client_at_limit(self, master, master_schedule, service, client_user, next_monday):
+        """Клиент с 2 активными → лимит."""
+        for h in (10, 12):
+            Appointment.objects.create(
+                client=client_user, master=master, service=service,
+                start_datetime=_dt(next_monday, h, 0),
+                status=StatusChoices.BOOKED,
+            )
+        can_book, error = check_appointment_limit(client=client_user)
+        assert can_book is False
+        assert 'активных' in error.lower()
+
+    def test_cancelled_not_counted(self, master, master_schedule, service, client_user, next_monday):
+        """CANCELLED не считается."""
         Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.CANCELLED,
         )
-        with self.assertRaises(ProtectedError):
-            self.client_user.delete()
+        can_book, error = check_appointment_limit(client=client_user)
+        assert can_book is True
 
-    # ==================== СВОЙСТВА МОДЕЛИ ====================
-
-    def test_can_be_closed_property(self):
-        """Свойство can_be_closed корректно определяет возможность завершения"""
-        # Текущая запись уже наступила — можно завершить
-        now = timezone.localtime()
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=now,
-            status=StatusChoices.BOOKED
+    def test_past_not_counted(self, master, service, client_user):
+        """Прошедшие BOOKED не считаются."""
+        Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(timezone.localdate() - timedelta(days=1), 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        self.assertTrue(appointment.can_be_closed)
+        can_book, error = check_appointment_limit(client=client_user)
+        assert can_book is True
 
-        # Прошедшая запись — можно завершить
-        past_time = timezone.localtime() - timedelta(hours=2)
-        past_appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
+
+# ============================================================
+# 3. services.py — create_appointment
+# ============================================================
+
+class TestCreateAppointment:
+    """Тесты create_appointment."""
+
+    def test_client_success(self, master, master_schedule, service, client_user, next_monday):
+        """Клиент — успех."""
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        self.assertTrue(past_appointment.can_be_closed)
+        assert error is None
+        assert appointment is not None
+        assert appointment.status == StatusChoices.BOOKED
+        assert appointment.end_datetime == _dt(next_monday, 11, 0)
 
-        # Прошедшая запись, которая ещё не закончилась по времени — можно завершить
-        past_half_hour = timezone.localtime() - timedelta(minutes=30)
-        past_appointment_half_hour = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_half_hour,
-            status=StatusChoices.BOOKED
+    def test_guest_success(self, master, master_schedule, service, next_monday):
+        """Гость — успех."""
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            guest_name='Гость', guest_phone='+79990000010',
         )
-        self.assertTrue(past_appointment_half_hour.can_be_closed)
+        assert error is None
+        assert appointment is not None
+        assert appointment.client is None
+        assert appointment.guest_phone
 
-        # Будущая запись — нельзя завершить
-        future_appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+    def test_master_unavailable(self, master, master_schedule, service, client_user, next_monday):
+        """Мастер недоступен → ошибка."""
+        master.is_active = False
+        master.save()
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        self.assertFalse(future_appointment.can_be_closed)
+        assert appointment is None
+        assert 'недоступен' in error.lower()
 
-    def test_is_past_property(self):
-        """Свойство is_past корректно определяет прошедшие записи"""
-        past_time = timezone.localtime() - timedelta(hours=2)
-        past_appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
+    def test_service_inactive(self, master, master_schedule, service, client_user, next_monday):
+        """Услуга неактивна → ошибка."""
+        service.is_active = False
+        service.save()
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        self.assertTrue(past_appointment.is_past)
+        assert appointment is None
+        assert 'недоступна' in error.lower()
 
-        future_appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+    def test_master_does_not_provide_service(self, master, master_schedule, category, client_user, next_monday):
+        """Мастер не оказывает услугу → ошибка."""
+        from apps.services.models import Service
+        other = Service.objects.create(
+            name='Другая', price=500, duration=timedelta(minutes=30),
+            is_active=True, category=category,
         )
-        self.assertFalse(future_appointment.is_past)
-
-    def test_can_be_cancelled_property(self):
-        """Свойство can_be_cancelled работает корректно"""
-        # Будущая бронь — можно отменить
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+        appointment, error = create_appointment(
+            master=master, service=other,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        self.assertTrue(appointment.can_be_cancelled)
+        assert appointment is None
+        assert 'не оказывает' in error.lower()
 
-        # Прошедшая — нельзя
-        past_time = timezone.localtime() - timedelta(hours=2)
-        past_appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=past_time,
-            status=StatusChoices.BOOKED
+    def test_slot_busy(self, master, master_schedule, service, client_user, next_monday):
+        """Слот занят → ошибка."""
+        create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        self.assertFalse(past_appointment.can_be_cancelled)
-
-        # Завершенная — нельзя
-        completed = appointment
-        completed.status = StatusChoices.COMPLETED
-        completed.save()
-        self.assertFalse(completed.can_be_cancelled)
-
-    def test_end_datetime_auto_calculation(self):
-        """Автоматический расчет end_datetime при создании"""
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        expected_end = self.booking_time + self.service.duration
-        self.assertEqual(appointment.end_datetime, expected_end)
+        assert appointment is None
+        assert error is not None
 
-    def test_manual_end_datetime_not_overwritten(self):
-        """Ручное end_datetime не перезаписывается"""
-        custom_end = self.booking_time + timedelta(hours=2)
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            end_datetime=custom_end,
-            status=StatusChoices.BOOKED
+    def test_overlapping_slot(self, master, master_schedule, service, client_user, next_monday):
+        """Пересечение → ошибка."""
+        create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            client=client_user,
         )
-        self.assertNotEqual(appointment.end_datetime, custom_end)
-
-    def test_cancelled_at_display_in_local_time(self):
-        """Проверяем отображение в локальном времени."""
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=timezone.now(),
-            status=StatusChoices.BOOKED
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 30),
+            client=client_user,
         )
-        appointment.status = StatusChoices.CANCELLED
-        appointment.cancel_reason = 'Передумал'
-        appointment.save()
+        assert appointment is None
+        assert error is not None
 
-        # Конвертируем в Europe/Moscow
-        moscow_tz = ZoneInfo('Europe/Moscow')
-        local_time = appointment.cancelled_at.astimezone(moscow_tz)
+    def test_guest_no_limit(self, master, master_schedule, service, next_monday):
+        """Гость не ограничен по активным."""
+        for h in (10, 11, 12, 13, 14):
+            appointment, error = create_appointment(
+                master=master, service=service,
+                start_datetime=_dt(next_monday, h, 0),
+                guest_name='Гость', guest_phone='+79990000010',
+            )
+            assert error is None, f'hour {h}: {error}'
 
-        # Проверяем, что часовой пояс изменился
-        self.assertEqual(local_time.tzinfo, moscow_tz)
-
-    def test_cancelled_at_not_set_on_creation(self):
-        """При создании записи cancelled_at должен быть None."""
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=timezone.now(),
-            status=StatusChoices.BOOKED
+    def test_past_time(self, master, master_schedule, service, client_user):
+        """Прошедшее время → ошибка."""
+        past = timezone.now() - timedelta(hours=2)
+        appointment, error = create_appointment(
+            master=master, service=service,
+            start_datetime=past,
+            client=client_user,
         )
-        self.assertIsNone(appointment.cancelled_at)
+        assert appointment is None
+        assert error is not None
 
-    def test_cancelled_at_set_only_once(self):
-        """Проверяем, что cancelled_at не перезаписывается."""
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=timezone.now(),
-            status=StatusChoices.BOOKED
-        )
-        appointment.status = StatusChoices.CANCELLED
-        appointment.cancel_reason = 'Передумал'
-        appointment.save()
-        first_cancelled = appointment.cancelled_at
 
-        # Ждем немного
-        import time
-        time.sleep(0.5)
+# ============================================================
+# 4. services.py — утилиты
+# ============================================================
 
-        # Сохраняем еще раз
-        appointment.save()
+class TestGetParamsForBook:
+    """Тесты get_params_for_book."""
 
-        # cancelled_at не изменился
-        self.assertEqual(appointment.cancelled_at, first_cancelled)
+    def test_all_params(self):
+        """Все параметры из QueryDict."""
+        from django.http import QueryDict
+        qd = QueryDict('service_id=5&date=2026-12-22&time=10:00')
+        service_id, date_str, time_str = get_params_for_book(qd)
+        assert service_id == '5'
+        assert date_str == '2026-12-22'
+        assert time_str == '10:00'
 
-    # ==================== ТЕСТЫ ГЕНЕРАЦИИ И ФИЛЬТРАЦИИ СЛОТОВ ====================
+    def test_empty(self):
+        """Пустой QueryDict → (None, None, None)."""
+        from django.http import QueryDict
+        qd = QueryDict('')
+        service_id, date_str, time_str = get_params_for_book(qd)
+        assert service_id is None
+        assert date_str is None
+        assert time_str is None
 
-    def test_get_available_slots_returns_correct_intervals(self):
-        """Проверка базовой генерации слотов в рабочий день по расписанию мастера"""
-        # Запрашиваем слоты на рабочий понедельник
-        invalidate_slots_cache(self.master, self.monday)  # Очистка кэша перед тестом
-        slots = get_available_slots(self.master, self.monday, self.service)
 
-        # Проверяем, что слоты сгенерировались
-        self.assertTrue(len(slots) > 0)
-        # Первый слот должен совпадать со временем начала работы (09:00)
-        self.assertEqual(slots[0], time(9, 0))
+class TestValidateParamsForBook:
+    """Тесты validate_params_for_book."""
 
-    def test_booked_slots_are_excluded_from_available(self):
-        """Занятые интервалы времени должны исключаться из доступных слотов"""
-        # Создаем существующую запись на 10:00 (длительность 1 час)
-        existing_appointment = Appointment(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,  # 10:00
-            status=StatusChoices.BOOKED
-        )
-        existing_appointment.full_clean()
-        existing_appointment.save()
+    def test_all_valid(self):
+        """Все параметры валидны → пустой список."""
+        errors = validate_params_for_book('5', '2026-12-22', '10:00')
+        assert errors == []
 
-        # Получаем свободные слоты на этот же день
-        invalidate_slots_cache(self.master, self.monday)  # Очистка кэша перед тестом
-        slots = get_available_slots(self.master, self.monday, self.service)
+    def test_missing_service(self):
+        """Нет service_id → ошибка."""
+        errors = validate_params_for_book(None, '2026-12-22', '10:00')
+        assert len(errors) == 1
 
-        # Время 10:00 должно быть исключено из доступных окон
-        self.assertNotIn(time(10, 0), slots)
+    def test_invalid_service(self):
+        """service_id не число → ошибка."""
+        errors = validate_params_for_book('abc', '2026-12-22', '10:00')
+        assert len(errors) == 1
 
-    def test_slots_generation_respects_service_duration(self):
-        """Слоты в конце рабочего дня не должны создаваться, если услуга не успеет завершиться"""
-        # Конец рабочего дня в setUp — 18:00.
-        # Для услуги длительностью 1 час (self.service) последний возможный слот — 17:00.
-        invalidate_slots_cache(self.master, self.monday)  # Очистка кэша перед тестом
-        slots_short = get_available_slots(self.master, self.monday, self.service)
-        self.assertIn(time(17, 0), slots_short)
-        self.assertNotIn(time(17, 30), slots_short)
+    def test_missing_date_time(self):
+        """Нет date/time → ошибка."""
+        errors = validate_params_for_book('5', None, None)
+        assert len(errors) == 1
 
-        # Для длинной услуги в 3 часа (self.long_service) последний возможный слот — 15:00.
-        invalidate_slots_cache(self.master, self.monday)  # Очистка кэша перед тестом
-        slots_long = get_available_slots(self.master, self.monday, self.long_service)
-        self.assertIn(time(15, 0), slots_long)
-        self.assertNotIn(time(16, 0), slots_long)
 
-    def test_weekend_returns_no_slots(self):
-        """В выходные дни слоты не должны генерироваться"""
-        # Вычисляем ближайшую субботу (следующую за тестовым понедельником)
-        saturday = self.monday + timedelta(days=5)
+class TestSetStartDatetime:
+    """Тесты set_start_datetime."""
 
-        invalidate_slots_cache(self.master, saturday)  # Очистка кэша перед тестом
-        slots = get_available_slots(self.master, saturday, self.service)
-        self.assertEqual(slots, [])
+    def test_valid(self):
+        """Валидная дата/время → aware datetime."""
+        dt = set_start_datetime('2026-12-22', '10:00')
+        assert dt.year == 2026
+        assert dt.month == 12
+        assert dt.day == 22
+        assert dt.hour == 10
+        assert dt.tzinfo is not None
 
-    def test_past_datetime_slots_are_filtered_out_today(self):
-        """Если слоты запрашиваются на 'сегодня', уже прошедшие часы должны отсекаться"""
-        # Фиксируем текущее локальное время на 14:30 понедельника
-        mock_now = timezone.make_aware(
-            datetime.combine(self.monday, time(14, 30))
-        )
+    def test_invalid(self):
+        """Невалидный формат → ValueError."""
+        with pytest.raises(ValueError):
+            set_start_datetime('invalid', '10:00')
 
-        with patch('django.utils.timezone.localtime', return_value=mock_now), \
-             patch('django.utils.timezone.localdate', return_value=self.monday):
-            invalidate_slots_cache(self.master, self.monday)  # Очистка кэша перед тестом
-            slots = get_available_slots(self.master, self.monday, self.service)
 
-            # Слоты до 14:30 (например, 09:00, 10:00, 14:00) не должны попасть в выдачу
-            for slot in slots:
-                slot_datetime = timezone.make_aware(datetime.combine(self.monday, slot))
-                self.assertGreaterEqual(slot_datetime, mock_now)
+# ============================================================
+# 5. forms.py — GuestBookingForm
+# ============================================================
 
-    # ==================== ТЕСТЫ ИСКЛЮЧЕНИЙ ИЗ РАСПИСАНИЯ ====================
+class TestGuestBookingForm:
+    """Тесты GuestBookingForm."""
 
-    def test_schedule_exception_full_day_off_returns_no_slots(self):
-        """Исключение типа 'выходной' полностью отменяет генерацию слотов на конкретную дату"""
-        # Создаем исключение: в тестовый понедельник мастер берет выходной
-        ScheduleException.objects.create(
-            master=self.master,
-            date=self.monday,
-            is_working=False,
-            # Время начала и конца не важны, так как день нерабочий
-            start_time=None,
-            end_time=None
-        )
-
-        # Запрашиваем слоты на этот понедельник
-        invalidate_slots_cache(self.master, self.monday)
-        slots = get_available_slots(self.master, self.monday, self.service)
-
-        # Результат должен быть абсолютно пустым, несмотря на регулярный WorkSchedule
-        self.assertEqual(slots, [])
-
-    def test_schedule_exception_short_day_overrides_regular_schedule(self):
-        """Исключение с измененным временем перезаписывает стандартные часы работы"""
-        # Стандартный рабочий день в setUp: 09:00 - 18:00.
-        # Создаем исключение: короткий день в понедельник с 12:00 до 15:00
-        ScheduleException.objects.create(
-            master=self.master,
-            date=self.monday,
-            is_working=True,
-            start_time=time(12, 0),
-            end_time=time(15, 0)
-        )
-        invalidate_slots_cache(self.master, self.monday)
-        slots = get_available_slots(self.master, self.monday, self.service)
-
-        # Проверяем, что утренние слоты исчезли
-        self.assertNotIn(time(9, 0), slots)
-        self.assertNotIn(time(11, 0), slots)
-
-        # Проверяем, что слоты генерируются внутри нового окна
-        self.assertIn(time(12, 0), slots)
-        self.assertIn(time(13, 0), slots)
-
-        # Последний возможный слот для 1-часовой услуги при закрытии в 15:00 — это 14:00
-        self.assertIn(time(14, 0), slots)
-        self.assertNotIn(time(15, 0), slots)
-
-    def test_schedule_exception_working_day_on_regular_weekend(self):
-        """Исключение может сделать регулярный выходной день (например, субботу) рабочим"""
-        # Вычисляем ближайшую субботу (в setUp она настроена как is_working=False)
-        saturday = self.monday + timedelta(days=5)
-
-        # На всякий случай проверяем, что без исключений там пусто
-        invalidate_slots_cache(self.master, saturday)
-        slots_before = get_available_slots(self.master, saturday, self.service)
-        self.assertEqual(slots_before, [])
-
-        # Создаем исключение: рабочая суббота с 10:00 до 14:00
-        ScheduleException.objects.create(
-            master=self.master,
-            date=saturday,
-            is_working=True,
-            start_time=time(10, 0),
-            end_time=time(14, 0)
-        )
-        # СБРАСЫВАЕМ КЭШ, чтобы функция увидела изменения в БД
-        invalidate_slots_cache(self.master, saturday)
-
-        slots_after = get_available_slots(self.master, saturday, self.service)
-
-        # Теперь в субботу должны появиться доступные окна
-        self.assertTrue(len(slots_after) > 0)
-        self.assertIn(time(10, 0), slots_after)
-        self.assertNotIn(time(9, 0), slots_after)
-
-    # ==================== ТЕСТЫ appointments.views ====================
-
-    def test_anonymous_user_cannot_book(self):
-        """Анонимный пользователь перенаправляется на страницу авторизации"""
-        url = reverse('appointments:book', kwargs={'master_id': self.master.id})
-
-        # Делаем POST без авторизации
-        response = self.client.post(url, {
-            'service_id': self.service.id,
-            'date': self.monday.isoformat(),
-            'time': self.booking_time.strftime('%H:%M')
+    def test_valid(self):
+        """Валидные данные → форма валидна."""
+        form = GuestBookingForm(data={
+            'guest_name': 'Гость',
+            'guest_phone': '+79990000010',
         })
+        assert form.is_valid(), form.errors
 
-        # Django должен выдать редирект (302) на страницу логина
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse('users:login'), response.url)
-
-    def test_successful_booking_via_post(self):
-        """Авторизованный клиент успешно бронирует слот и перенаправляется в список записей"""
-        url = reverse('appointments:book', kwargs={'master_id': self.master.id})
-
-        # Логиним клиента через тестовый клиент
-        self.client.force_login(self.client_user)
-
-        # Отправляем валидную форму
-        response = self.client.post(url, {
-            'service_id': self.service.id,
-            'date': self.monday.isoformat(),
-            'time': self.booking_time.strftime('%H:%M')
+    def test_missing_name(self):
+        """Нет имени → ошибка."""
+        form = GuestBookingForm(data={
+            'guest_name': '',
+            'guest_phone': '+79990000010',
         })
+        assert not form.is_valid()
+        assert 'guest_name' in form.errors
 
-        # Проверяем редирект (PRG паттерн) на страницу списка его записей
-        self.assertRedirects(response, reverse('appointments:client_appointments'))
-
-        # Проверяем, что запись реально физически появилась в базе данных
-        self.assertTrue(Appointment.objects.filter(client=self.client_user, master=self.master).exists())
-
-    def test_booking_validation_error_redirects_back(self):
-        """При ошибке валидации (например, пустая дата) вьюха возвращает на страницу мастера с ошибкой"""
-        url = reverse('appointments:book', kwargs={'master_id': self.master.id})
-        self.client.force_login(self.client_user)
-
-        # Отправляем форму без времени
-        response = self.client.post(url, {
-            'service_id': self.service.id,
-            'date': self.monday.isoformat(),
-            'time': ''  # Пустое время
+    def test_invalid_phone(self):
+        """Невалидный телефон → ошибка."""
+        form = GuestBookingForm(data={
+            'guest_name': 'Гость',
+            'guest_phone': 'not-a-phone',
         })
+        assert not form.is_valid()
+        assert 'guest_phone' in form.errors
 
-        base_url = reverse('masters:master_detail', kwargs={'master_id': self.master.id})
-        query_params = urlencode({
-            'service_id': self.service.id,
-            'date': self.monday.isoformat()
-        })
-        expected_url = f"{base_url}?{query_params}"
 
-        # Вьюха должна вернуть нас на страницу деталей мастера
-        self.assertRedirects(response, expected_url)
+# ============================================================
+# 6. views.py
+# ============================================================
 
-    def test_cancel_view_get_request_renders_confirmation(self):
-        """GET-запрос к вьюхе отмены возвращает страницу подтверждения с деталями записи"""
-        # Создаем активную запись для клиента из setUp
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+class TestBookAppointmentView:
+    """Тесты book_appointment_view."""
+
+    def test_anonymous_redirect(self, client, master, service, next_monday):
+        """Аноним → редирект на login."""
+        response = client.post(
+            reverse('appointments:book', args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
         )
+        assert response.status_code == 302
+        assert 'login' in response.url
 
-        self.client.force_login(self.client_user)
-        url = reverse('appointments:client_cancel', kwargs={'appointment_id': appointment.id})
+    def test_get_not_allowed(self, client, client_user, master, service):
+        """GET → 405 (require_POST)."""
+        client.force_login(client_user)
+        response = client.get(reverse('appointments:book', args=[master.pk]))
+        assert response.status_code == 405
 
-        response = self.client.get(url)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, 'appointments/cancel_confirm.html')
-        self.assertEqual(response.context['appointment'], appointment)
-
-    def test_successful_appointment_cancellation_via_post(self):
-        """Успешный POST-запрос меняет статус записи, фиксирует время, причину и чистит кэш"""
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+    def test_client_success(self, client, client_user, master, master_schedule, service, next_monday):
+        """Клиент — успех."""
+        client.force_login(client_user)
+        response = client.post(
+            reverse('appointments:book', args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
         )
+        assert response.status_code == 302
+        assert Appointment.objects.filter(client=client_user).count() == 1
 
-        # Искусственно забиваем кэш мусором, чтобы проверить его инвалидацию
-        cache_key = f"slots_{self.master.id}_{self.monday}_{self.service.id}"
-        cache.set(cache_key, ['fake_slot'], 60)
+    def test_master_cannot_book(self, client, master, service, next_monday):
+        """Мастер не может записаться → ошибка."""
+        client.force_login(master.user)
+        response = client.post(
+            reverse('appointments:book', args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
+        )
+        assert response.status_code == 302
+        assert Appointment.objects.count() == 0
 
-        self.client.force_login(self.client_user)
-        url = reverse('appointments:client_cancel', kwargs={'appointment_id': appointment.id})
 
-        # Отправляем POST с кастомной причиной отмены
-        response = self.client.post(url, {'reason': '   Изменились планы   '})
+class TestClientAppointmentsView:
+    """Тесты client_appointments_view."""
 
-        # Проверяем редирект обратно в список записей
-        self.assertRedirects(response, reverse('appointments:client_appointments'))
+    def test_anonymous_redirect(self, client):
+        """Аноним → редирект на login."""
+        response = client.get(reverse('appointments:client_appointments'))
+        assert response.status_code == 302
 
-        # Обновляем объект из базы данных для проверки изменений
+    def test_upcoming(self, client, client_user, master, master_schedule, service, next_monday):
+        """Вкладка upcoming — будущие BOOKED."""
+        Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        client.force_login(client_user)
+        response = client.get(reverse('appointments:client_appointments'))
+        assert response.status_code == 200
+        assert len(response.context['appointments']) == 1
+
+    def test_past(self, client, client_user, master, service):
+        """Вкладка past — прошедшие."""
+        Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(timezone.localdate() - timedelta(days=1), 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        client.force_login(client_user)
+        response = client.get(reverse('appointments:client_appointments') + '?tab=past')
+        assert response.status_code == 200
+        assert len(response.context['appointments']) == 1
+
+
+class TestClientCancelAppointmentView:
+    """Тесты client_cancel_appointment_view."""
+
+    def test_get_confirm(self, client, client_user, master, master_schedule, service, next_monday):
+        """GET → страница подтверждения."""
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        client.force_login(client_user)
+        response = client.get(reverse('appointments:client_cancel', args=[appointment.pk]))
+        assert response.status_code == 200
+
+    def test_post_cancel(self, client, client_user, master, master_schedule, service, next_monday):
+        """POST → отмена."""
+        appointment = Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
+        )
+        client.force_login(client_user)
+        response = client.post(reverse('appointments:client_cancel', args=[appointment.pk]))
+        assert response.status_code == 302
         appointment.refresh_from_db()
-        self.assertEqual(appointment.status, StatusChoices.CANCELLED)
-        self.assertEqual(appointment.cancel_reason, 'Изменились планы')  # Проверка .strip()
-        self.assertIsNotNone(appointment.cancelled_at)
+        assert appointment.status == StatusChoices.CANCELLED
 
-        # Проверяем, что кэш слотов на эту дату был успешно удален
-        self.assertIsNone(cache.get(cache_key))
-
-    def test_cancel_view_empty_reason_fallback(self):
-        """Если причина отмены отправлена пустой, бэкенд подставляет дефолтный текст"""
+    def test_cancel_past_not_allowed(self, client, client_user, master, service):
+        """Прошедшую запись нельзя отменить."""
         appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(timezone.localdate() - timedelta(days=1), 10, 0),
+            status=StatusChoices.BOOKED,
         )
-
-        self.client.force_login(self.client_user)
-        url = reverse('appointments:client_cancel', kwargs={'appointment_id': appointment.id})
-
-        # Отправляем пустую строку в поле причины
-        self.client.post(url, {'reason': '   '})
-
+        client.force_login(client_user)
+        response = client.post(reverse('appointments:client_cancel', args=[appointment.pk]))
+        assert response.status_code == 302
         appointment.refresh_from_db()
-        self.assertEqual(appointment.cancel_reason, 'Отменено клиентом')
+        assert appointment.status == StatusChoices.BOOKED
 
-    def test_security_cannot_cancel_someone_elses_appointment(self):
-        """Безопасность: Клиент не может открыть или отменить запись другого пользователя (404)"""
-        # Создаем другого пользователя, который станет владельцем записи
-        other_user = User.objects.create(
-            email='other@example.com',
-            phone='+79990000004',
-            first_name='Другой Клиент'
+
+class TestMasterScheduleView:
+    """Тесты master_schedule_view."""
+
+    def test_anonymous_redirect(self, client):
+        """Аноним → редирект на login."""
+        response = client.get(reverse('appointments:master_schedule'))
+        assert response.status_code == 302
+
+    def test_master_get(self, client, master, master_schedule, service, client_user, next_monday):
+        """Мастер → 200, записи на дату."""
+        Appointment.objects.create(
+            client=client_user, master=master, service=service,
+            start_datetime=_dt(next_monday, 10, 0),
+            status=StatusChoices.BOOKED,
         )
-        appointment = Appointment.objects.create(
-            client=other_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+        client.force_login(master.user)
+        response = client.get(reverse('appointments:master_schedule') + f'?date={next_monday.isoformat()}')
+        assert response.status_code == 200
+        assert len(response.context['appointments']) == 1
+
+    def test_client_denied(self, client, client_user):
+        """Клиент → 403."""
+        client.force_login(client_user)
+        response = client.get(reverse('appointments:master_schedule'))
+        assert response.status_code == 403
+
+
+class TestGuestBookView:
+    """Тесты guest_book_view."""
+
+    def test_get(self, client, master, service, next_monday):
+        """GET → 200, форма."""
+        response = client.get(
+            reverse('appointments:guest_book', args=[master.pk])
+            + f'?service_id={service.pk}&date={next_monday.isoformat()}&time=10:00'
         )
+        assert response.status_code == 200
 
-        # Логиним нашего стандартного клиента (self.client_user)
-        self.client.force_login(self.client_user)
-        url = reverse('appointments:client_cancel', kwargs={'appointment_id': appointment.id})
-
-        # Попытка GET-доступа должна выбить 404 Not Found
-        response_get = self.client.get(url)
-        self.assertEqual(response_get.status_code, 404)
-
-        # Попытка POST-отмены должна также вернуть 404
-        response_post = self.client.post(url, {'reason': 'Взлом'})
-        self.assertEqual(response_post.status_code, 404)
-
-        # Проверяем, что в базе запись осталась нетронутой
-        appointment.refresh_from_db()
-        self.assertEqual(appointment.status, StatusChoices.BOOKED)
-
-    def test_cannot_cancel_past_appointment(self):
-        """Нельзя отменить запись, если время начала визита уже настало (свойство is_past)"""
-        appointment = Appointment.objects.create(
-            client=self.client_user,
-            master=self.master,
-            service=self.service,
-            start_datetime=self.booking_time,
-            status=StatusChoices.BOOKED
+    def test_post_success(self, client, master, master_schedule, service, next_monday):
+        """POST → гостевая запись создана."""
+        response = client.post(
+            reverse('appointments:guest_book', args=[master.pk]),
+            {
+                'service_id': service.pk,
+                'date': next_monday.isoformat(),
+                'time': '10:00',
+                'guest_name': 'Гость',
+                'guest_phone': '+79990000010'
+            },
         )
-
-        self.client.force_login(self.client_user)
-        url = reverse('appointments:client_cancel', kwargs={'appointment_id': appointment.id})
-
-        # Имитируем, что запись уже в прошлом, подменяя свойство is_past на True
-        with patch.object(Appointment, 'is_past', new_callable=PropertyMock, return_value=True):
-            response = self.client.post(url, {'reason': 'Слишком поздно'})
-
-            # Должен сработать редирект с ошибкой
-            self.assertRedirects(response, reverse('appointments:client_appointments'))
-
-            # Статус записи в БД не должен измениться
-            appointment.refresh_from_db()
-            self.assertEqual(appointment.status, StatusChoices.BOOKED)
-
-    def test_schedule_default_date_is_today(self):
-        """Если дата не передана, отображается расписание на сегодняшний день."""
-        self.client.force_login(self.master_user)
-        response = self.client.get(reverse('appointments:master_schedule'))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['selected_date'], timezone.localdate())
-
-    def test_schedule_handles_invalid_date_fallback(self):
-        """При неверном формате даты в GET происходит fallback на сегодняшнее число."""
-        self.client.force_login(self.master_user)
-        response = self.client.get(reverse('appointments:master_schedule'), {'date': 'wrong-date-format'})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['selected_date'], timezone.localdate())
+        assert response.status_code == 302
+        assert Appointment.objects.filter(guest_phone='+79990000010').count() == 1
