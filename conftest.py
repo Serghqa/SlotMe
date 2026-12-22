@@ -17,7 +17,7 @@ def category(db):
 @pytest.fixture
 def service(db, category):
     return Service.objects.create(
-        name='Модельная', description='', price=1000,
+        name='Стрижка модельная', description='', price=1000,
         duration=timedelta(minutes=60), is_active=True, category=category,
     )
 
