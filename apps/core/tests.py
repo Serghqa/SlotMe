@@ -33,11 +33,6 @@ from apps.core.services import get_available_slots, _is_overlapping, SLOT_STEP
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def rf():
-    return RequestFactory()
-
-
 def _dt(date, hour, minute=0):
     """Aware datetime для даты + времени в локальной TZ."""
     naive = datetime.combine(date, time(hour, minute))

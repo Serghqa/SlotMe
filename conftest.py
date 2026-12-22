@@ -1,7 +1,9 @@
 import pytest
+
 from datetime import time, timedelta
-from django.utils import timezone
 from django.contrib.auth import get_user_model
+from django.test import RequestFactory
+from django.utils import timezone
 
 from apps.masters.models import Master, WorkSchedule
 from apps.services.models import Category, Service
@@ -76,3 +78,8 @@ def next_monday():
     today = timezone.localdate()
     days_ahead = (7 - today.weekday()) % 7 or 7
     return today + timedelta(days=days_ahead)
+
+
+@pytest.fixture
+def rf():
+    return RequestFactory()
