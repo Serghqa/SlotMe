@@ -84,7 +84,14 @@ class UserRoleFilter(SimpleListFilter):
 class UserValidationMixin:
     """Валидация модели User."""
     def clean_user(self):
-    # Права (is_staff/is_superuser) — нельзя мастеру/клиенту с записями
+        # 1. Права — только при is_staff=True
+        if not self.is_staff:
+            if self.is_superuser:
+                raise ValidationError({
+                    'is_superuser': 'Нельзя назначить superuser без Статуса персонала.'
+                })
+
+        # 2. Права (is_staff/is_superuser) — нельзя мастеру/клиенту с записями
         if self.is_staff or self.is_superuser:
             if self.pk:
                 Master = apps.get_model('masters', 'Master')

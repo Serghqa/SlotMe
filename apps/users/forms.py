@@ -96,7 +96,10 @@ class AdminUserChangeForm(UserChangeForm):
     """Форма изменения пользователя в админке."""
     class Meta:
         model = User
-        fields = ('email', 'first_name', 'phone', 'is_active', 'is_staff',)
+        fields = (
+            'email', 'first_name', 'phone', 'is_active', 'is_staff',
+            'is_superuser', 'groups', 'user_permissions',
+        )
 
     def clean(self):
         cleaned_data = super().clean()
