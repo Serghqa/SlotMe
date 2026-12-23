@@ -17,6 +17,7 @@ class MasterManager(models.Manager):
 
 
 class Master(MasterValidationMixin, models.Model):
+    """Профиль мастера (OneToOne к User)."""
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -57,6 +58,7 @@ class Master(MasterValidationMixin, models.Model):
 
 
 class WorkSchedule(WorkingHoursMixin, WorkScheduleValidationMixin, models.Model):
+    """Регулярное расписание мастера (по дням недели)."""
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,
@@ -103,6 +105,7 @@ class WorkSchedule(WorkingHoursMixin, WorkScheduleValidationMixin, models.Model)
 
 
 class ScheduleException(WorkingHoursMixin, ScheduleExceptionValidationMixin, models.Model):
+    """Исключение в расписании мастера (выходной или особые часы на дату)."""
     master = models.ForeignKey(
         Master,
         on_delete=models.CASCADE,

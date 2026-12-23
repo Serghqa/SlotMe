@@ -5,6 +5,7 @@ from typing import Tuple
 
 
 class Service(models.Model):
+    """Услуга мастера."""
     name = models.CharField(max_length=100, verbose_name='Название')
     description = models.TextField(blank=True, verbose_name='Описание')
     price = models.DecimalField(
@@ -65,6 +66,7 @@ class Service(models.Model):
 
 
 class Category(models.Model):
+    """Категория услуг."""
     name = models.CharField(max_length=100, verbose_name='Название')
     slug = models.SlugField(unique=True, verbose_name='Слаг')
     is_active = models.BooleanField(default=True, verbose_name='Активна')

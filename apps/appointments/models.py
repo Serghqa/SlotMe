@@ -8,6 +8,7 @@ from .utils import AppointmentValidationMixin
 
 
 class Appointment(AppointmentValidationMixin, models.Model):
+    """Модель записи на услугу."""
     client = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

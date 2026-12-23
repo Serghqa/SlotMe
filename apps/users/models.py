@@ -6,7 +6,9 @@ from .utils import UserValidationMixin
 
 
 class CustomUserManager(BaseUserManager):
+    """Менеджер для модели User (email вместо username)."""
     def create_user(self, email, first_name, phone, password=None, **extra_fields):
+        """Создаёт обычного пользователя."""
         if not email:
             raise ValueError('Email является обязательным полем')
         if not first_name:
@@ -28,6 +30,7 @@ class CustomUserManager(BaseUserManager):
         return user
 
     def create_superuser(self, email, first_name, phone, password=None, **extra_fields):
+        """Создаёт суперпользователя (is_staff=True, is_superuser=True, is_active=True)."""
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
         extra_fields.setdefault('is_active', True)
@@ -40,6 +43,7 @@ class CustomUserManager(BaseUserManager):
         return self.create_user(email, first_name, phone, password, **extra_fields)
 
 class User(UserValidationMixin, AbstractUser):
+    """Кастомная модель пользователя."""
     username = None
     email = models.EmailField(unique=True, verbose_name='Электронная почта')
     phone = PhoneNumberField(unique=True, verbose_name='Телефон')
