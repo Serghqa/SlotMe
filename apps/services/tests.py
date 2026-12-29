@@ -1,4 +1,5 @@
 import pytest
+
 from datetime import timedelta
 from decimal import Decimal
 from django.db import IntegrityError
@@ -19,7 +20,7 @@ class TestCategory:
 
     def test_str(self, category):
         """__str__ возвращает name."""
-        assert str(category) == 'Стрижки'
+        assert str(category) == 'Активная категория'
 
     def test_slug_unique(self, category):
         """slug уникален."""
@@ -32,8 +33,7 @@ class TestService:
 
     def test_str(self, service):
         """__str__ включает name, duration_display, price_display."""
-        s = str(service)
-        assert 'Стрижка модельная 01 ч. 00 мин. 1000 ₽' == s
+        assert 'Активная услуга 01 ч. 00 мин. 1000 ₽' == str(service)
 
     def test_duration_display(self, service):
         """duration_display = 'HH ч. MM мин.'."""
@@ -41,11 +41,11 @@ class TestService:
 
     def test_duration_display_minutes(self, category):
         """duration_display для 90 минут → '01 ч. 30 мин.'."""
-        s = Service.objects.create(
+        service = Service.objects.create(
             name='Полтора часа', price=1000,
             duration=timedelta(minutes=90), is_active=True, category=category,
         )
-        assert s.duration_display == '01 ч. 30 мин.'
+        assert service.duration_display == '01 ч. 30 мин.'
 
     def test_get_hours_and_minutes(self, service):
         """get_hours_and_minutes → (1, 0)."""
@@ -59,11 +59,11 @@ class TestService:
 
     def test_price_display_decimal(self, category):
         """price_display для дробной цены → '1000.50 ₽'."""
-        s = Service.objects.create(
+        service = Service.objects.create(
             name='Дробная', price=Decimal('1000.50'),
             duration=timedelta(minutes=30), is_active=True, category=category,
         )
-        assert s.price_display == '1000.50 ₽'
+        assert service.price_display == '1000.50 ₽'
 
     def test_duration_positive_constraint(self, category):
         """duration > 0 (CheckConstraint) → IntegrityError при 0."""
@@ -102,107 +102,128 @@ class TestService:
 class TestGetAvailableServices:
     """Тесты get_available_services."""
 
-    def test_all_available(self, service, master):
+    def test_all_available(self, service, service_inactive, master):
         """Все активные услуги в активных категориях с активным мастером."""
-        qs = get_available_services()
-        assert service in qs
+        services = list(get_available_services())
+        assert service in services
+        assert service_inactive not in services
 
     def test_inactive_service_excluded(self, service, master):
         """Неактивная услуга не попадает."""
         service.is_active = False
         service.save()
-        qs = get_available_services()
-        assert service not in qs
+        services_queryset = get_available_services()
+        assert service not in services_queryset
 
     def test_inactive_category_excluded(self, service, master, category):
         """Услуга в неактивной категории не попадает."""
         category.is_active = False
         category.save()
-        qs = get_available_services()
-        assert service not in qs
+        services_queryset = get_available_services()
+        assert service not in services_queryset
 
     def test_no_master_excluded(self, service):
         """Услуга без активного мастера не попадает (master=None)."""
-        qs = get_available_services()
-        assert service not in qs
+        services_queryset = get_available_services()
+        assert service not in services_queryset
 
     def test_inactive_master_excluded(self, service, master):
         """Услуга с неактивным мастером не попадает."""
         master.is_active = False
         master.save()
-        qs = get_available_services()
-        assert service not in qs
+        services_queryset = get_available_services()
+        assert service not in services_queryset
 
-    def test_for_master(self, service, master):
+    def test_for_master(self, category, service, master):
         """get_available_services(master) → услуги мастера."""
-        qs = get_available_services(master=master)
-        assert service in qs
+        other_service = Service.objects.create(
+            name='Other service', description='', price=1000,
+            duration=timedelta(minutes=60), is_active=True, category=category,
+        )
+        services = list(get_available_services(master=master))
+        assert service in services
+        assert other_service not in services
 
-    def test_for_master_with_category(self, service, master):
-        """with_category=True → select_related('category')."""
-        qs = get_available_services(master=master, with_category=True)
-        assert service in qs
-
-    def test_for_master_without_category(self, service, master):
-        """with_category=False → без select_related."""
-        qs = get_available_services(master=master, with_category=False)
-        assert service in qs
 
     def test_distinct(self, service, master, master_user):
         """Услуга с несколькими мастерами не дублируется."""
         from apps.masters.models import Master
         from django.contrib.auth import get_user_model
         User = get_user_model()
-        user2 = User.objects.create_user(
+        other_master_user = User.objects.create_user(
             email='master2@test.com', first_name='Мастер2',
             phone='+79990000099', password='x',
         )
-        master2 = Master.objects.create(user=user2, is_active=True)
-        master2.services.add(service)
-        qs = get_available_services()
-        assert qs.filter(pk=service.pk).count() == 1
+        other_master = Master.objects.create(user=other_master_user, is_active=True)
+        other_master.services.add(service)
+        services_queryset = get_available_services()
+        assert services_queryset.filter(pk=service.pk).count() == 1
 
 
 class TestFilterByCategorySlug:
     """Тесты filter_by_category_slug."""
 
     def test_no_slug(self, service, master):
-        """Без slug → все услуги, categories — непустые."""
-        qs = get_available_services()
-        result_qs, categories, selected = filter_by_category_slug(qs, None)
-        assert service in result_qs
-        assert selected is None
-        assert service.category in categories
+        """Без slug → все услуги, categories_queryset — непустые."""
+        services_queryset = get_available_services()
+        result_queryset, categories_queryset, selected_category = filter_by_category_slug(services_queryset, None)
+        assert selected_category is None
+        assert service in result_queryset
+        assert service.category in categories_queryset
 
-    def test_valid_slug(self, service, master):
-        """Валидный slug → фильтр по категории."""
-        qs = get_available_services()
-        result_qs, categories, selected = filter_by_category_slug(qs, 'hair')
-        assert service in result_qs
-        assert selected == service.category
+    def test_valid_slug(self, category, service, master):
+        """Валидный slug → фильтр по категории, но все непустые категории остаются в списке."""
+        other_category = Category.objects.create(name='Другая', slug='other', is_active=True)
+        other_service = Service.objects.create(
+            name='Другая услуга', description='', price=1000,
+            duration=timedelta(minutes=60), is_active=True, category=other_category,
+        )
+        master.services.add(other_service)
+        services_queryset = get_available_services()
+        result_queryset, categories_queryset, selected_category = filter_by_category_slug(services_queryset, category.slug)
+        assert list(result_queryset) == [service]
+        assert set(categories_queryset) == {category, other_category}
+        assert selected_category == category
 
     def test_invalid_slug_fallback(self, service, master):
-        """Невалидный slug → fallback (все услуги, selected=None)."""
-        qs = get_available_services()
-        result_qs, categories, selected = filter_by_category_slug(qs, 'nonexistent')
-        assert service in result_qs
-        assert selected is None
+        """Невалидный slug → fallback (все услуги, selected_category=None)."""
+        services_queryset = get_available_services()
+        result_queryset, categories_queryset, selected_category = filter_by_category_slug(services_queryset, 'nonexistent')
+        assert service in result_queryset
+        assert selected_category is None
 
     def test_category_without_services(self, service, master):
-        """Категория без услуг → selected установлен, qs пуст."""
-        empty_cat = Category.objects.create(name='Пустая', slug='empty', is_active=True)
-        qs = get_available_services()
-        result_qs, categories, selected = filter_by_category_slug(qs, 'empty')
-        assert selected == empty_cat
-        assert list(result_qs) == []
+        """Категория без услуг → selected_category установлен, result_queryset пустые."""
+        empty_category = Category.objects.create(name='Пустая', slug='empty', is_active=True)
+        services_queryset = get_available_services()
+        result_queryset, categories_queryset, selected_category = filter_by_category_slug(services_queryset, empty_category.slug)
+        assert selected_category == empty_category
+        assert list(result_queryset) == []
+        assert set(categories_queryset) == {service.category}
 
     def test_categories_only_non_empty(self, service, master):
         """categories содержит только категории с услугами."""
-        empty_cat = Category.objects.create(name='Пустая', slug='empty', is_active=True)
-        qs = get_available_services()
-        _, categories, _ = filter_by_category_slug(qs, None)
-        assert service.category in categories
-        assert empty_cat not in categories
+        empty_category = Category.objects.create(name='Пустая', slug='empty', is_active=True)
+        services_queryset = get_available_services()
+        _, categories_queryset, _ = filter_by_category_slug(services_queryset, None)
+        category_list = list(categories_queryset)
+        assert service.category in category_list
+        assert empty_category not in category_list
+
+    def test_inactive_category_slug_ignored(self, category_inactive, service, master):
+        """Неактивная категория → fallback и не попадает в categories_queryset."""
+        Service.objects.create(
+            name='Услуга неактивной категории', description='', price=1000,
+            duration=timedelta(minutes=60), is_active=True, category=category_inactive,
+        )
+        services_queryset = get_available_services()
+        result_queryset, categories_queryset, selected_category = filter_by_category_slug(
+            services_queryset, category_inactive.slug
+        )
+
+        assert selected_category is None
+        assert service in result_queryset
+        assert category_inactive not in categories_queryset
 
 
 # ============================================================
@@ -212,21 +233,25 @@ class TestFilterByCategorySlug:
 class TestServiceListView:
     """Тесты service_list_view."""
 
-    def test_get(self, client, service, master):
+    def _get_url(self, args: list | None = None):
+        return reverse('services:service_list', args=args)
+
+    def test_get(self, client, service, service_inactive, master):
         """GET → 200, услуга в контексте."""
-        response = client.get(reverse('services:service_list'))
+        response = client.get(self._get_url())
         assert response.status_code == 200
         assert service in response.context['services']
+        assert service_inactive not in response.context['services']
 
-    def test_filter_by_category(self, client, service, master):
-        """?category=hair → фильтр по категории."""
-        response = client.get(reverse('services:service_list') + '?category=hair')
+    def test_filter_by_category(self, client, service, category, master):
+        """?category=active-category → фильтр по категории."""
+        response = client.get(self._get_url(), {'category': category.slug})
         assert response.status_code == 200
         assert response.context['selected_category'] == service.category
 
-    def test_filter_invalid_category_fallback(self, client, service, master):
+    def test_filter_invalid_category_fallback(self, client, service, category_inactive, master):
         """?category=nonexistent → fallback (все услуги)."""
-        response = client.get(reverse('services:service_list') + '?category=nonexistent')
+        response = client.get(self._get_url(), {'category': category_inactive.slug})
         assert response.status_code == 200
         assert response.context['selected_category'] is None
         assert service in response.context['services']
@@ -235,41 +260,47 @@ class TestServiceListView:
 class TestServicesByMasterView:
     """Тесты services_by_master_view."""
 
-    def test_get(self, client, service, master):
+    def _get_url(self, args: list | None = None):
+        return reverse('services:master_services', args=args)
+
+    def test_get(self, client, service, service_inactive, master):
         """GET → 200, услуги мастера в контексте."""
-        response = client.get(reverse('services:master_services', args=[master.pk]))
+        response = client.get(self._get_url(args=[master.pk]))
         assert response.status_code == 200
         assert service in response.context['services']
+        assert service_inactive not in response.context['services']
         assert response.context['master'] == master
 
     def test_master_not_found(self, client):
         """Несуществующий мастер → 404."""
-        response = client.get(reverse('services:master_services', args=[999999]))
+        response = client.get(self._get_url(args=[9999]))
         assert response.status_code == 404
 
     def test_inactive_master_404(self, client, service, master):
         """Неактивный мастер → 404."""
         master.is_active = False
         master.save()
-        response = client.get(reverse('services:master_services', args=[master.pk]))
+        response = client.get(self._get_url(args=[master.pk]))
         assert response.status_code == 404
 
-    def test_filter_by_category(self, client, service, master):
-        """?category=hair → фильтр по категории."""
+    def test_filter_by_category(self, client, category, service, master):
+        """?category=active-category → фильтр по категории."""
         response = client.get(
-            reverse('services:master_services', args=[master.pk]) + '?category=hair'
+            self._get_url(args=[master.pk]),
+            {'category': category.slug},
         )
         assert response.status_code == 200
         assert response.context['selected_category'] == service.category
 
     def test_return_url_default(self, client, service, master):
         """return_url по умолчанию → masters:master_list."""
-        response = client.get(reverse('services:master_services', args=[master.pk]))
+        response = client.get(self._get_url(args=[master.pk]))
         assert response.context['return_url'] == reverse('masters:master_list')
 
     def test_return_url_from_query(self, client, service, master):
         """return_url из ?return_url=... → сохраняется."""
         response = client.get(
-            reverse('services:master_services', args=[master.pk]) + '?return_url=/custom/'
+            self._get_url(args=[master.pk]),
+            {'return_url': '/custom/'},
         )
         assert response.context['return_url'] == '/custom/'

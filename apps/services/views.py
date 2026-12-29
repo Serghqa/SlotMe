@@ -1,6 +1,7 @@
 from django.apps import apps
 from django.shortcuts import render, get_object_or_404
 from django.urls import reverse
+
 from apps.core.utils import get_paginated_page, get_return_url_and_label
 from .utils import get_available_services, filter_by_category_slug
 
@@ -15,7 +16,7 @@ def service_list_view(request):
     category_slug = request.GET.get('category')
 
     services_queryset = get_available_services()
-    services_queryset, categories, selected_category = \
+    services_queryset, categories_queryset, selected_category = \
         filter_by_category_slug(services_queryset, category_slug)
 
     page = request.GET.get('page', 1)
@@ -23,7 +24,7 @@ def service_list_view(request):
 
     context = {
         'services': services_page,
-        'categories': categories,
+        'categories': categories_queryset,
         'selected_category': selected_category
     }
 
@@ -43,7 +44,7 @@ def services_by_master_view(request, master_id):
     category_slug = request.GET.get('category')
 
     services_queryset = get_available_services(master)
-    services_queryset, categories, selected_category = \
+    services_queryset, categories_queryset, selected_category = \
         filter_by_category_slug(services_queryset, category_slug)
 
     page = request.GET.get('page', 1)
@@ -57,7 +58,7 @@ def services_by_master_view(request, master_id):
     context = {
         'master': master,
         'services': services_page,
-        'categories': categories,
+        'categories': categories_queryset,
         'selected_category': selected_category,
         'return_url': return_url,
         'return_url_label': return_url_label

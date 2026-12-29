@@ -1,8 +1,7 @@
 from django.contrib import admin
 from django.contrib.admin import RelatedOnlyFieldListFilter
 from django.db.models import Count, Q
-from django.db.models.query import QuerySet
-from django.http import HttpRequest
+
 from .models import Service, Category
 
 

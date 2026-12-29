@@ -1,6 +1,6 @@
 import pytest
 
-from datetime import datetime, time, timedelta
+from datetime import time, timedelta
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -19,12 +19,6 @@ from apps.masters.utils import (
 
 User = get_user_model()
 pytestmark = pytest.mark.django_db
-
-
-def _dt(date, hour, minute=0):
-    """Aware datetime для даты + времени в локальной TZ."""
-    naive = datetime.combine(date, time(hour, minute))
-    return timezone.make_aware(naive, timezone.get_current_timezone())
 
 
 # ============================================================
@@ -54,11 +48,12 @@ class TestMaster:
         master.user.save()
         assert master.is_available is False
 
-    def test_manager_select_related_user(self, master):
+    def test_manager_select_related_user(self, master, django_assert_num_queries):
         """MasterManager делает select_related('user')."""
-        qs = Master.objects.filter(pk=master.pk)
-        # select_related не делает запрос при доступе к user
-        assert qs.first().user == master.user
+        with django_assert_num_queries(1):
+            master = Master.objects.get(pk=master.pk)
+            # select_related не делает запрос при доступе к user
+            assert master.user == master.user
 
 
 # ============================================================
@@ -70,30 +65,30 @@ class TestWorkSchedule:
 
     def test_str_working(self, master):
         """__str__ для рабочего дня."""
-        ws = WorkSchedule.objects.create(
+        workschedule = WorkSchedule.objects.create(
             master=master, day_of_week=0,
             start_time=time(10, 0), end_time=time(18, 0),
             is_working=True,
         )
-        assert 'Понедельник' in str(ws)
-        assert '10:00-18:00' in str(ws)
+        assert 'Понедельник' in str(workschedule)
+        assert '10:00-18:00' in str(workschedule)
 
     def test_str_day_off(self, master):
         """__str__ для выходного."""
-        ws = WorkSchedule.objects.create(
+        workschedule = WorkSchedule.objects.create(
             master=master, day_of_week=6, is_working=False,
         )
-        assert 'Выходной' in str(ws)
+        assert 'Выходной' in str(workschedule)
 
     def test_is_working_display(self, master):
         """is_working_display."""
-        ws = WorkSchedule.objects.create(
+        workschedule = WorkSchedule.objects.create(
             master=master, day_of_week=0,
             start_time=time(10, 0), end_time=time(18, 0), is_working=True,
         )
-        assert ws.is_working_display == 'Рабочий'
-        ws.is_working = False
-        assert ws.is_working_display == 'Выходной'
+        assert workschedule.is_working_display == 'Рабочий'
+        workschedule.is_working = False
+        assert workschedule.is_working_display == 'Выходной'
 
     def test_unique_master_day(self, master):
         """UniqueConstraint(master, day_of_week) → IntegrityError."""
@@ -109,28 +104,28 @@ class TestWorkSchedule:
 
     def test_clean_working_hours_start_after_end(self, master):
         """clean_working_hours: start >= end → ValidationError."""
-        ws = WorkSchedule(
+        workschedule = WorkSchedule(
             master=master, day_of_week=0,
             start_time=time(18, 0), end_time=time(10, 0), is_working=True,
         )
         with pytest.raises(ValidationError):
-            ws.clean_working_hours()
+            workschedule.clean_working_hours()
 
     def test_clean_working_hours_missing(self, master):
         """clean_working_hours: без start/end → ValidationError."""
-        ws = WorkSchedule(master=master, day_of_week=0, is_working=True)
+        workschedule = WorkSchedule(master=master, day_of_week=0, is_working=True)
         with pytest.raises(ValidationError):
-            ws.clean_working_hours()
+            workschedule.clean_working_hours()
 
     def test_clean_working_hours_day_off_resets(self, master):
         """clean_working_hours: is_working=False → обнуляет времена."""
-        ws = WorkSchedule(
+        workschedule = WorkSchedule(
             master=master, day_of_week=6,
             start_time=time(10, 0), end_time=time(18, 0), is_working=False,
         )
-        ws.clean_working_hours()
-        assert ws.start_time is None
-        assert ws.end_time is None
+        workschedule.clean_working_hours()
+        assert workschedule.start_time is None
+        assert workschedule.end_time is None
 
     def test_clean_day_of_week_unique(self, master):
         """clean_day_of_week: дубль → ValidationError."""
@@ -138,12 +133,12 @@ class TestWorkSchedule:
             master=master, day_of_week=0,
             start_time=time(10, 0), end_time=time(18, 0), is_working=True,
         )
-        ws = WorkSchedule(
+        workschedule = WorkSchedule(
             master=master, day_of_week=0,
             start_time=time(10, 0), end_time=time(18, 0), is_working=True,
         )
         with pytest.raises(ValidationError):
-            ws.clean_day_of_week()
+            workschedule.clean_day_of_week()
 
 
 # ============================================================
@@ -155,28 +150,28 @@ class TestScheduleException:
 
     def test_str_working(self, master):
         """__str__ для особых часов."""
-        exc = ScheduleException.objects.create(
+        schedule_exception = ScheduleException.objects.create(
             master=master, date=timezone.localdate(),
             is_working=True, start_time=time(10, 0), end_time=time(18, 0),
         )
-        assert '10:00' in str(exc)
-        assert '18:00' in str(exc)
+        assert '10:00' in str(schedule_exception)
+        assert '18:00' in str(schedule_exception)
 
     def test_str_day_off(self, master):
         """__str__ для выходного."""
-        exc = ScheduleException.objects.create(
+        schedule_exception = ScheduleException.objects.create(
             master=master, date=timezone.localdate(), is_working=False,
         )
-        assert 'Выходной' in str(exc)
+        assert 'Выходной' in str(schedule_exception)
 
     def test_is_working_display(self, master):
         """is_working_display."""
-        exc = ScheduleException(
+        schedule_exception = ScheduleException(
             master=master, date=timezone.localdate(), is_working=True,
         )
-        assert exc.is_working_display == 'Рабочий'
-        exc.is_working = False
-        assert exc.is_working_display == 'Выходной'
+        assert schedule_exception.is_working_display == 'Рабочий'
+        schedule_exception.is_working = False
+        assert schedule_exception.is_working_display == 'Выходной'
 
     def test_unique_master_date(self, master):
         """UniqueConstraint(master, date) → IntegrityError."""
@@ -188,27 +183,27 @@ class TestScheduleException:
                 master=master, date=timezone.localdate(), is_working=False,
             )
 
-    def test_delete_with_appointments_raises(self, master, master_schedule, service, client_user, next_monday):
+    def test_delete_with_appointments_raises(self, master, master_schedule, service, client_user, next_monday_datetime):
         """delete() с активными записями → ProtectedError."""
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=_dt(next_monday, 12, 0),
+            start_datetime=next_monday_datetime,
             status=StatusChoices.BOOKED,
         )
-        exc = ScheduleException.objects.create(
-            master=master, date=next_monday, is_working=True,
+        schedule_exception = ScheduleException.objects.create(
+            master=master, date=next_monday_datetime.date(), is_working=True,
             start_time=time(10, 0), end_time=time(18, 0),
         )
         with pytest.raises(ProtectedError):
-            exc.delete()
+            schedule_exception.delete()
 
     def test_delete_without_appointments_ok(self, master, next_monday):
         """delete() без записей → ок."""
-        exc = ScheduleException.objects.create(
+        schedule_exception = ScheduleException.objects.create(
             master=master, date=next_monday, is_working=False,
         )
-        exc.delete()
-        assert not ScheduleException.objects.filter(pk=exc.pk).exists()
+        schedule_exception.delete()
+        assert not ScheduleException.objects.filter(pk=schedule_exception.pk).exists()
 
 
 # ============================================================
@@ -219,74 +214,74 @@ class TestScheduleExceptionValidation:
     """Тесты ScheduleExceptionValidationMixin."""
 
     def test_create_day_off_with_appointments_blocked(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, master_schedule, service, client_user, next_monday_datetime
     ):
         """Создание выходного при активных записях → ValidationError."""
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=_dt(next_monday, 12, 0),
+            start_datetime=next_monday_datetime,
             status=StatusChoices.BOOKED,
         )
-        exc = ScheduleException(
-            master=master, date=next_monday, is_working=False,
+        schedule_exception = ScheduleException(
+            master=master, date=next_monday_datetime.date(), is_working=False,
         )
         with pytest.raises(ValidationError):
-            exc.validate_can_create()
+            schedule_exception.validate_can_create()
 
     def test_create_special_hours_outside_interval_blocked(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, master_schedule, service, client_user, next_monday_datetime
     ):
         """Особые часы не покрывают записи → ValidationError."""
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=_dt(next_monday, 12, 0),
+            start_datetime=next_monday_datetime,
             status=StatusChoices.BOOKED,
         )
-        exc = ScheduleException(
-            master=master, date=next_monday, is_working=True,
+        schedule_exception = ScheduleException(
+            master=master, date=next_monday_datetime.date(), is_working=True,
             start_time=time(14, 0), end_time=time(16, 0),
         )
         with pytest.raises(ValidationError):
-            exc.validate_can_create()
+            schedule_exception.validate_can_create()
 
     def test_create_special_hours_covering_appointments_ok(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, master_schedule, service, client_user, next_monday_datetime
     ):
         """Особые часы покрывают записи → ок."""
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=_dt(next_monday, 12, 0),
+            start_datetime=next_monday_datetime,
             status=StatusChoices.BOOKED,
         )
-        exc = ScheduleException(
-            master=master, date=next_monday, is_working=True,
-            start_time=time(11, 0), end_time=time(14, 0),
+        schedule_exception = ScheduleException(
+            master=master, date=next_monday_datetime.date(), is_working=True,
+            start_time=time(9, 0), end_time=time(14, 0),
         )
-        exc.validate_can_create()  # не бросает
+        schedule_exception.validate_can_create()  # не бросает
 
     def test_delete_with_appointments_blocked(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, master_schedule, service, client_user, next_monday_datetime
     ):
         """validate_can_delete с пересекающимися записями → ProtectedError."""
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=_dt(next_monday, 12, 0),
+            start_datetime=next_monday_datetime,
             status=StatusChoices.BOOKED,
         )
-        exc = ScheduleException.objects.create(
-            master=master, date=next_monday, is_working=True,
-            start_time=time(11, 0), end_time=time(14, 0),
+        schedule_exception = ScheduleException.objects.create(
+            master=master, date=next_monday_datetime.date(), is_working=True,
+            start_time=time(9, 0), end_time=time(14, 0),
         )
         with pytest.raises(ProtectedError):
-            exc.validate_can_delete()
+            schedule_exception.validate_can_delete()
 
     def test_delete_without_appointments_ok(self, master, next_monday):
         """validate_can_delete без записей → ок."""
-        exc = ScheduleException(
+        schedule_exception = ScheduleException(
             master=master, date=next_monday, is_working=True,
             start_time=time(11, 0), end_time=time(14, 0),
         )
-        exc.validate_can_delete()  # не бросает
+        schedule_exception.validate_can_delete()  # не бросает
 
 
 # ============================================================
@@ -298,39 +293,39 @@ class TestMasterValidation:
 
     def test_create_master_with_active_user(self, master_user):
         """Создание мастера с активным пользователем — ок."""
-        m = Master(user=master_user, is_active=True)
-        m.clean_user()  # не бросает
+        master = Master(user=master_user, is_active=True)
+        master.clean_user()  # не бросает
 
     def test_create_master_with_inactive_user(self, master_user):
         """Создание мастера с неактивным пользователем → ValidationError."""
         master_user.is_active = False
         master_user.save()
-        m = Master(user=master_user, is_active=True)
+        master = Master(user=master_user, is_active=True)
         with pytest.raises(ValidationError):
-            m.clean_user()
+            master.clean_user()
 
-    def test_create_master_for_staff(self, staff_user):
+    def test_create_master_for_staff(self, admin_user):
         """Создание мастера для staff → ValidationError."""
-        m = Master(user=staff_user, is_active=True)
+        master = Master(user=admin_user, is_active=True)
         with pytest.raises(ValidationError):
-            m.clean_user()
+            master.clean_user()
 
-    def test_create_master_with_appointments(self, client_user, master):
+    def test_create_master_with_appointments(self, client_user, master, next_monday_datetime, service):
         """Создание мастера для пользователя с записями → ValidationError."""
         Appointment.objects.create(
-            client=client_user, master=master, service=master.services.first(),
-            start_datetime=_dt(timezone.localdate(), 10, 0),
+            client=client_user, master=master, service=service,
+            start_datetime=next_monday_datetime,
             status=StatusChoices.BOOKED,
         )
-        m = Master(user=client_user, is_active=True)
+        master = Master(user=client_user, is_active=True)
         with pytest.raises(ValidationError):
-            m.clean_user()
+            master.clean_user()
 
     def test_create_master_already_master(self, master):
         """Создание второго профиля мастера → ValidationError."""
-        m = Master(user=master.user, is_active=True)
+        master = Master(user=master.user, is_active=True)
         with pytest.raises(ValidationError):
-            m.clean_user()
+            master.clean_user()
 
 
 # ============================================================
@@ -342,41 +337,66 @@ class TestGetAvailableMasters:
 
     def test_all(self, master, service):
         """Все активные мастера с активными услугами."""
-        qs = get_available_masters()
-        assert master in qs
+        masters_queryset = get_available_masters()
+        assert master in masters_queryset
 
-    def test_inactive_master_excluded(self, master):
+    def test_inactive_master_excluded(self, master, service):
         """Неактивный мастер не попадает."""
         master.is_active = False
         master.save()
-        qs = get_available_masters()
-        assert master not in qs
+        masters_queryset = get_available_masters()
+        assert master not in masters_queryset
 
     def test_master_without_services_excluded(self, master, service):
         """Мастер без услуг не попадает."""
         master.services.clear()
-        qs = get_available_masters()
-        assert master not in qs
+        masters_queryset = get_available_masters()
+        assert master not in masters_queryset
+
+    def test_master_with_inactive_services_excluded(self, master, service, service_inactive):
+        """Мастер с неактивной услугой не попадает."""
+        master.services.clear()
+        master.services.add(service_inactive)
+        masters_queryset = get_available_masters()
+        assert master not in masters_queryset
+
+    def test_master_with_inactive_category_for_services_excluded(self, master, service, category):
+        """Мастер с неактивной категорией на услугу не попадает."""
+        category.is_active = False
+        category.save()
+        masters_queryset = get_available_masters()
+        assert master not in masters_queryset
 
     def test_filter_by_service(self, master, service):
         """service=... → только мастера, оказывающие услугу."""
-        qs = get_available_masters(service=service)
-        assert master in qs
+        other_master = Master.objects.create(
+            user=User.objects.create(
+                email='other_master@example.com',
+                first_name='Other_master',
+                phone='+79990000010',
+                password='master12345',
+            ),
+            is_active=True,
+        )
+        masters_queryset = get_available_masters(service=service)
+        assert master in masters_queryset
+        assert other_master not in masters_queryset
 
     def test_filter_by_other_service(self, master, category):
         """service=... (другая) → мастер не попадает."""
         from apps.services.models import Service
-        other = Service.objects.create(
+        other_service = Service.objects.create(
             name='Другая', price=500, duration=timedelta(minutes=30),
             is_active=True, category=category,
         )
-        qs = get_available_masters(service=other)
-        assert master not in qs
+        masters_queryset = get_available_masters(service=other_service)
+        assert master not in masters_queryset
 
-    def test_active_services_count(self, master, service):
+    def test_active_services_count(self, master, service, service_inactive):
         """Аннотация active_services_count."""
-        qs = get_available_masters()
-        m = qs.get(pk=master.pk)
+        master.services.add(service_inactive)
+        masters_queryset = get_available_masters()
+        m = masters_queryset.get(pk=master.pk)
         assert m.active_services_count == 1
 
 
@@ -387,17 +407,14 @@ class TestGetAvailableMasters:
 class TestGetWorkingDates:
     """Тесты get_working_dates."""
 
-    def test_regular_week(self, master, master_schedule):
+    def test_regular_week(self, master, master_schedule, next_monday):
         """Пн–Пт рабочие, Сб–Вс выходные."""
-        from django.utils import timezone as tz
         # берём понедельник
-        today = tz.localdate()
-        monday = today + timedelta(days=(7 - today.weekday()) % 7 or 7)
-        dates = get_working_dates(master, start_date=monday, days_ahead=7)
-        assert monday.isoformat() in dates
-        assert (monday + timedelta(days=4)).isoformat() in dates  # пятница
-        assert (monday + timedelta(days=5)).isoformat() not in dates  # суббота
-        assert (monday + timedelta(days=6)).isoformat() not in dates  # воскресенье
+        dates = get_working_dates(master, start_date=next_monday, days_ahead=7)
+        assert next_monday.isoformat() in dates
+        assert (next_monday + timedelta(days=4)).isoformat() in dates  # пятница
+        assert (next_monday + timedelta(days=5)).isoformat() not in dates  # суббота
+        assert (next_monday + timedelta(days=6)).isoformat() not in dates  # воскресенье
 
     def test_exception_day_off_excluded(self, master, master_schedule, next_monday):
         """Исключение-выходной → дата не в списке."""
@@ -473,8 +490,8 @@ class TestScheduleExceptionForm:
             master=master,
         )
         assert form.is_valid(), form.errors
-        exc = form.save()
-        assert exc.master == master
+        schedule_exception = form.save()
+        assert schedule_exception.master == master
 
 
 # ============================================================
@@ -494,9 +511,12 @@ class TestMasterListView:
 class TestMasterDetailView:
     """Тесты master_detail_view."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('masters:master_detail', args=args)
+
     def test_get(self, client, master, service):
         """GET → 200, мастер в контексте."""
-        response = client.get(reverse('masters:master_detail', args=[master.pk]))
+        response = client.get(self._get_url(args=[master.pk]))
         assert response.status_code == 200
         assert response.context['master'] == master
 
@@ -504,72 +524,90 @@ class TestMasterDetailView:
         """Неактивный мастер → 404."""
         master.is_active = False
         master.save()
-        response = client.get(reverse('masters:master_detail', args=[master.pk]))
+        response = client.get(self._get_url(args=[master.pk]))
         assert response.status_code == 404
 
     def test_selected_service(self, client, master, service):
         """?service_id=... → выбранная услуга."""
         response = client.get(
-            reverse('masters:master_detail', args=[master.pk]) + f'?service_id={service.pk}'
+            self._get_url(args=[master.pk]),
+            {'service_id': service.pk},
         )
         assert response.context['selected_service'] == service
 
     def test_selected_date(self, client, master, service, next_monday):
         """?date=... → выбранная дата."""
         response = client.get(
-            reverse('masters:master_detail', args=[master.pk])
-            + f'?date={next_monday.isoformat()}'
+            self._get_url(args=[master.pk]),
+            {'date': next_monday.isoformat()},
         )
         assert response.context['selected_date'] == next_monday
 
     def test_slots_calculated(self, client, master, master_schedule, service, next_monday):
         """Слоты рассчитываются при service + date."""
         response = client.get(
-            reverse('masters:master_detail', args=[master.pk])
-            + f'?service_id={service.pk}&date={next_monday.isoformat()}'
+            self._get_url(args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat()},
         )
         assert len(response.context['slots']) > 0
+
+    def test_invalid_query_params_ignored(self, client, master):
+        """Нечисловой service_id и битая date → 200, фолбэк на None и сегодня."""
+        response = client.get(
+            self._get_url(args=[master.pk]),
+            {'service_id': 'not-a-number', 'date': 'bad-date'},
+        )
+
+        assert response.status_code == 200
+        assert response.context['selected_service'] is None
+        assert response.context['selected_date'] == timezone.localdate()
 
 
 class TestMastersByServiceView:
     """Тесты masters_by_service_view."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('masters:masters_service', args=args)
+
     def test_get(self, client, master, service):
         """GET → 200, мастера в контексте."""
-        response = client.get(reverse('masters:masters_service', args=[service.pk]))
+        response = client.get(self._get_url(args=[service.pk]))
         assert response.status_code == 200
         assert master in response.context['masters']
 
     def test_404_service(self, client):
         """Несуществующая услуга → 404."""
-        response = client.get(reverse('masters:masters_service', args=[999999]))
+        response = client.get(self._get_url(args=[9999]))
         assert response.status_code == 404
 
     def test_return_url_default(self, client, master, service):
         """return_url по умолчанию → services:service_list."""
-        response = client.get(reverse('masters:masters_service', args=[service.pk]))
+        response = client.get(self._get_url(args=[service.pk]))
         assert response.context['return_url'] == reverse('services:service_list')
 
 
 class TestMasterScheduleView:
     """Тесты master_schedule_view."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('masters:master_schedule', args=args)
+
     def test_anonymous_redirect(self, client):
         """Аноним → редирект на login."""
-        response = client.get(reverse('masters:master_schedule'))
+        response = client.get(self._get_url())
         assert response.status_code == 302
 
     def test_master_get(self, client, master):
         """Мастер → 200, расписание в контексте."""
         client.force_login(master.user)
-        response = client.get(reverse('masters:master_schedule'))
+        response = client.get(self._get_url())
         assert response.status_code == 200
         assert 'schedules' in response.context
 
     def test_client_denied(self, client, client_user):
         """Клиент → 403."""
         client.force_login(client_user)
-        response = client.get(reverse('masters:master_schedule'))
+        response = client.get(self._get_url())
         assert response.status_code == 403
 
     def test_exception_dates_json(self, client, master, next_monday):
@@ -578,5 +616,31 @@ class TestMasterScheduleView:
             master=master, date=next_monday, is_working=False,
         )
         client.force_login(master.user)
-        response = client.get(reverse('masters:master_schedule'))
+        response = client.get(self._get_url())
         assert next_monday.isoformat() in response.context['exception_dates_json']
+
+    def test_invalid_date_param_ignored(self, client, master_user, master, next_monday):
+        """Битая ?date=... → 200, selected_date сбрасывается в '', фильтр не применяется."""
+        schedule_exception = ScheduleException.objects.create(master=master, date=next_monday, is_working=False)
+
+        client.force_login(master_user)
+        response = client.get(self._get_url(), {'date': 'not-a-date'})
+
+        assert response.status_code == 200
+        assert response.context['selected_date'] == ''
+        assert list(response.context['exceptions']) == [schedule_exception]
+
+    def test_filter_exceptions_by_type(self, client, master_user, master, next_monday):
+        """?type=day_off и ?type=special_schedule → фильтрация по is_working."""
+        day_off = ScheduleException.objects.create(master=master, date=next_monday, is_working=False)
+        special = ScheduleException.objects.create(
+            master=master, date=next_monday + timedelta(days=1), is_working=True
+        )
+
+        client.force_login(master_user)
+
+        resp_off = client.get(self._get_url(), {'type': 'day_off'})
+        assert list(resp_off.context['exceptions']) == [day_off]
+
+        resp_special = client.get(self._get_url(), {'type': 'special_schedule'})
+        assert list(resp_special.context['exceptions']) == [special]

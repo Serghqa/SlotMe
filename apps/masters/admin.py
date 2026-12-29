@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.contrib.admin import RelatedOnlyFieldListFilter
+
 from .models import Master, WorkSchedule, ScheduleException
 from .utils import MasterAdminMixin, ScheduleAdminMixin, WorkScheduleInlineAdminMixin, ScheduleExceptionAdminMixin
 

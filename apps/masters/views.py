@@ -1,10 +1,12 @@
 import json
+
+from datetime import datetime, timedelta
 from django.apps import apps
 from django.conf import settings
 from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.urls import reverse
-from datetime import datetime, timedelta
+
 from apps.core.decorators import master_required
 from apps.core.choices import WeekdaysChoices
 from apps.core.utils import get_paginated_page, get_return_url_and_label
@@ -59,7 +61,7 @@ def master_detail_view(request, master_id):
     else:
         date_str = selected_date.isoformat()
 
-    if service_id:
+    if service_id and service_id.isdigit():
         selected_service = get_object_or_404(services, id=service_id)
 
     today = timezone.localdate()

@@ -6,6 +6,7 @@ from django.core.mail import send_mail
 from django.shortcuts import render, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils.http import urlencode
+
 from apps.core.utils import get_return_url_and_label, get_next_url
 from .forms import RegistrationForm, ProfileEditForm, UserPasswordChangeForm, UserPasswordResetForm
 from .models import User

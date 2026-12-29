@@ -1,9 +1,9 @@
-from django.db.models import Exists, OuterRef
-from django.shortcuts import get_object_or_404
+from django.db.models import Exists, OuterRef, QuerySet
+
 from .models import Category, Service
 
 
-def get_available_services(master=None, with_category=True):
+def get_available_services(master=None, with_category=True) -> QuerySet[Service]:
     """
     Возвращает активные услуги из активных категорий.
     """
@@ -23,14 +23,14 @@ def get_available_services(master=None, with_category=True):
     return queryset.select_related('category') if with_category else queryset
 
 
-def filter_by_category_slug(services_queryset, category_slug):
+def filter_by_category_slug(services_queryset, category_slug) -> tuple[QuerySet[Service], QuerySet[Category], Category | None]:
     """
     Отбирает непустые категории для переданного queryset услуг
     и фильтрует услуги по слагу категории.
     """
     has_services = services_queryset.filter(category=OuterRef('pk'))
 
-    categories = Category.objects.filter(is_active=True).filter(Exists(has_services))
+    categories_queryset = Category.objects.filter(is_active=True).filter(Exists(has_services))
 
     selected_category = None
     if category_slug:
@@ -38,4 +38,4 @@ def filter_by_category_slug(services_queryset, category_slug):
         if selected_category:
             services_queryset = services_queryset.filter(category=selected_category)
 
-    return services_queryset, categories, selected_category
+    return services_queryset, categories_queryset, selected_category

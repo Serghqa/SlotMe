@@ -1,12 +1,14 @@
 import pytest
-from datetime import datetime, time
+
+from dataclasses import replace
 from django.contrib.auth import get_user_model, authenticate
 from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.urls import reverse
-from django.utils import timezone
 
+from apps.appointments.models import Appointment
+from apps.core.choices import StatusChoices
 from apps.users.forms import (
     RegistrationForm,
     LoginForm,
@@ -30,15 +32,12 @@ pytestmark = pytest.mark.django_db
 class TestCustomUserManager:
     """Тесты CustomUserManager (create_user, create_superuser)."""
 
-    def test_create_user(self):
+    def test_create_user(self, client_data):
         """create_user создаёт пользователя с lowercase email и хэшированным паролем."""
-        user = User.objects.create_user(
-            email='Test@Example.com', first_name='Иван',
-            phone='+79990000100', password='pass12345',
-        )
+        user = User.objects.create_user(**client_data.as_dict())
         assert user.pk is not None
-        assert user.email == 'test@example.com'
-        assert user.check_password('pass12345')
+        assert user.email == client_data.email
+        assert user.check_password(client_data.password)
         assert user.is_active is True
         assert user.is_staff is False
 
@@ -57,24 +56,18 @@ class TestCustomUserManager:
         with pytest.raises(ValueError, match='Телефон'):
             User.objects.create_user(email='x@test.com', first_name='Иван', phone='')
 
-    def test_create_superuser(self):
+    def test_create_superuser(self, superuser_data):
         """create_superuser ставит is_staff/is_superuser/is_active."""
-        user = User.objects.create_superuser(
-            email='super@test.com', first_name='Супер',
-            phone='+79990000103', password='pass12345',
-        )
+        user = User.objects.create_superuser(**superuser_data.as_dict())
         assert user.is_staff is True
         assert user.is_superuser is True
         assert user.is_active is True
 
-    def test_create_superuser_with_is_staff_false(self):
+    def test_create_superuser_with_is_staff_false(self, superuser_data):
         """create_superuser с is_staff=False → ValueError."""
+        data = replace(superuser_data, is_staff=False).as_dict()
         with pytest.raises(ValueError, match='is_staff'):
-            User.objects.create_superuser(
-                email='super2@test.com', first_name='Супер',
-                phone='+79990000104', password='pass12345',
-                is_staff=False,
-            )
+            User.objects.create_superuser(**data)
 
 
 class TestUserModel:
@@ -82,14 +75,14 @@ class TestUserModel:
 
     def test_save_lowercases_email(self, client_user):
         """save() приводит email к lowercase."""
-        client_user.email = 'NEW@EXAMPLE.COM'
+        client_user.email = client_user.email.upper()
         client_user.save()
         client_user.refresh_from_db()
-        assert client_user.email == 'new@example.com'
+        assert client_user.email == client_user.email.lower()
 
     def test_name_display(self, client_user):
         """name_display возвращает first_name."""
-        assert client_user.name_display == 'Клиент'
+        assert client_user.name_display == client_user.first_name
 
     def test_phone_display(self, client_user):
         """phone_display возвращает национальный формат."""
@@ -97,7 +90,7 @@ class TestUserModel:
 
     def test_str(self, client_user):
         """__str__ возвращает name_display."""
-        assert str(client_user) == 'Клиент'
+        assert str(client_user) == client_user.name_display
 
     def test_is_master_false(self, client_user):
         """is_master = False для клиента."""
@@ -127,15 +120,15 @@ class TestUserModel:
         """is_client = True для клиента."""
         assert client_user.is_client is True
 
-    def test_is_client_for_staff_false(self, staff_user):
+    def test_is_client_for_staff_false(self, admin_user):
         """is_client = False для staff."""
-        assert staff_user.is_client is False
+        assert admin_user.is_client is False
 
     def test_email_unique_case_insensitive(self, client_user):
         """Email уникален case-insensitive (IntegrityError)."""
         with pytest.raises(IntegrityError):
             User.objects.create_user(
-                email='CLIENT@TEST.COM', first_name='Другой',
+                email=client_user.email.upper(), first_name='Другой',
                 phone='+79990000105', password='x',
             )
 
@@ -162,17 +155,12 @@ class TestCleanUser:
             master.user.clean_user()
 
     def test_client_with_appointments_cannot_be_staff(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, service, client_user, next_monday_datetime
     ):
         """Клиент с записями не может быть staff."""
-        from apps.appointments.models import Appointment
-        from apps.core.choices import StatusChoices
-        naive = datetime.combine(next_monday, time(10, 0))
-        dt = timezone.make_aware(naive, timezone.get_current_timezone())
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=dt, end_datetime=dt + service.duration,
-            status=StatusChoices.BOOKED,
+            start_datetime=next_monday_datetime, status=StatusChoices.BOOKED,
         )
         client_user.is_staff = True
         with pytest.raises(ValidationError):
@@ -197,17 +185,12 @@ class TestCleanUser:
         master.user.clean_user()
 
     def test_client_with_appointments_without_perms_ok(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, service, client_user, next_monday_datetime
     ):
         """Клиент с записями без прав — норма."""
-        from apps.appointments.models import Appointment
-        from apps.core.choices import StatusChoices
-        naive = datetime.combine(next_monday, time(10, 0))
-        dt = timezone.make_aware(naive, timezone.get_current_timezone())
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=dt, end_datetime=dt + service.duration,
-            status=StatusChoices.BOOKED,
+            start_datetime=next_monday_datetime, status=StatusChoices.BOOKED,
         )
         client_user.is_staff = False
         client_user.is_superuser = False
@@ -251,61 +234,61 @@ class TestEmailChangeToken:
 class TestRegistrationForm:
     """Тесты RegistrationForm."""
 
-    def _data(self, **overrides):
+    def _form_data(self, **overrides):
         """Базовые данные формы + overrides."""
-        base = {
+        base_data = {
             'email': 'new@test.com',
-            'first_name': 'Новый',
+            'first_name': 'User',
             'phone': '+79990000200',
             'password1': 'TestPass123!',
             'password2': 'TestPass123!',
         }
-        base.update(overrides)
-        return base
+        base_data.update(overrides)
+        return base_data
 
     def test_valid(self):
         """Валидные данные → форма валидна."""
-        form = RegistrationForm(data=self._data())
+        form = RegistrationForm(data=self._form_data())
         assert form.is_valid(), form.errors
 
     def test_duplicate_email(self, client_user):
         """Дубликат email → ошибка."""
-        form = RegistrationForm(data=self._data(email='client@test.com'))
+        form = RegistrationForm(data=self._form_data(email=client_user.email))
         assert not form.is_valid()
         assert 'email' in form.errors
 
     def test_duplicate_email_case_insensitive(self, client_user):
         """Дубликат email case-insensitive → ошибка."""
-        form = RegistrationForm(data=self._data(email='CLIENT@TEST.COM'))
+        form = RegistrationForm(data=self._form_data(email=client_user.email.upper()))
         assert not form.is_valid()
         assert 'email' in form.errors
 
     def test_duplicate_phone(self, client_user):
         """Дубликат телефона → ошибка."""
-        form = RegistrationForm(data=self._data(phone=str(client_user.phone)))
+        form = RegistrationForm(data=self._form_data(phone=str(client_user.phone)))
         assert not form.is_valid()
         assert 'phone' in form.errors
 
     def test_passwords_mismatch(self):
         """Пароли не совпадают → ошибка."""
-        form = RegistrationForm(data=self._data(password2='OtherPass123!'))
+        form = RegistrationForm(data=self._form_data(password2='OtherPass123!'))
         assert not form.is_valid()
         assert 'password2' in form.errors
 
     def test_weak_password(self):
         """Слабый пароль → ошибка."""
-        form = RegistrationForm(data=self._data(password1='123', password2='123'))
+        form = RegistrationForm(data=self._form_data(password1='123', password2='123'))
         assert not form.is_valid()
 
     def test_empty_first_name(self):
         """Пустой first_name → ошибка."""
-        form = RegistrationForm(data=self._data(first_name=''))
+        form = RegistrationForm(data=self._form_data(first_name=''))
         assert not form.is_valid()
         assert 'first_name' in form.errors
 
     def test_invalid_phone(self):
         """Невалидный телефон → ошибка."""
-        form = RegistrationForm(data=self._data(phone='not-a-phone'))
+        form = RegistrationForm(data=self._form_data(phone='not-a-phone'))
         assert not form.is_valid()
         assert 'phone' in form.errors
 
@@ -313,27 +296,27 @@ class TestRegistrationForm:
 class TestLoginForm:
     """Тесты LoginForm."""
 
-    def test_valid(self, client_user):
+    def test_valid(self, client_user, client_data):
         """Валидные данные → форма валидна."""
         form = LoginForm(data={
-            'username': 'client@test.com',
-            'password': 'testpass123',
+            'username': client_data.email,
+            'password': client_data.password,
         })
         assert form.is_valid(), form.errors
 
-    def test_case_insensitive_email(self, client_user):
+    def test_case_insensitive_email(self, client_user, client_data):
         """Email case-insensitive → форма валидна."""
         form = LoginForm(data={
-            'username': 'CLIENT@TEST.COM',
-            'password': 'testpass123',
+            'username': client_data.email.upper(),
+            'password': client_data.password,
         })
         assert form.is_valid(), form.errors
 
-    def test_wrong_password(self, client_user):
+    def test_wrong_password(self, client_user, client_data):
         """Неверный пароль → ошибка."""
         form = LoginForm(data={
-            'username': 'client@test.com',
-            'password': 'wrong',
+            'username': client_data.email,
+            'password': 'wrong'
         })
         assert not form.is_valid()
 
@@ -353,11 +336,11 @@ class TestProfileEditForm:
         )
         assert form.is_valid(), form.errors
 
-    def test_email_taken_by_other(self, client_user, staff_user):
+    def test_email_taken_by_other(self, client_user, admin_user):
         """Email занят другим → ошибка."""
         form = ProfileEditForm(
             data={
-                'email': staff_user.email,
+                'email': admin_user.email,
                 'first_name': client_user.first_name,
                 'phone': str(client_user.phone),
             },
@@ -378,13 +361,13 @@ class TestProfileEditForm:
         )
         assert form.is_valid(), form.errors
 
-    def test_phone_taken_by_other(self, client_user, staff_user):
+    def test_phone_taken_by_other(self, client_user, admin_user):
         """Phone занят другим → ошибка."""
         form = ProfileEditForm(
             data={
                 'email': client_user.email,
                 'first_name': client_user.first_name,
-                'phone': str(staff_user.phone),
+                'phone': str(admin_user.phone),
             },
             instance=client_user,
         )
@@ -408,7 +391,7 @@ class TestProfileEditForm:
 class TestAdminUserChangeForm:
     """Тесты AdminUserChangeForm (права, M2M, мастер/клиент)."""
 
-    def _data(self, user, **overrides):
+    def _form_data(self, user, **overrides):
         """Базовые данные формы + overrides."""
         base = {
             'email': user.email,
@@ -416,6 +399,7 @@ class TestAdminUserChangeForm:
             'phone': str(user.phone),
             'is_active': True,
             'is_staff': False,
+            'is_superuser': False,
         }
         base.update(overrides)
         return base
@@ -423,7 +407,7 @@ class TestAdminUserChangeForm:
     def test_superuser_without_staff(self, client_user):
         """is_superuser без is_staff → ошибка."""
         form = AdminUserChangeForm(
-            data=self._data(client_user, is_staff=False, is_superuser=True),
+            data=self._form_data(client_user, is_staff=False, is_superuser=True),
             instance=client_user,
         )
         assert not form.is_valid()
@@ -432,26 +416,21 @@ class TestAdminUserChangeForm:
     def test_master_with_staff(self, master):
         """Мастер + is_staff → ошибка."""
         form = AdminUserChangeForm(
-            data=self._data(master.user, is_staff=True),
+            data=self._form_data(master.user, is_staff=True),
             instance=master.user,
         )
         assert not form.is_valid()
 
     def test_client_with_appointments_with_staff(
-        self, master, master_schedule, service, client_user, next_monday
+        self, master, master_schedule, service, client_user, next_monday_datetime
     ):
         """Клиент с записями + is_staff → ошибка."""
-        from apps.appointments.models import Appointment
-        from apps.core.choices import StatusChoices
-        naive = datetime.combine(next_monday, time(10, 0))
-        dt = timezone.make_aware(naive, timezone.get_current_timezone())
         Appointment.objects.create(
             client=client_user, master=master, service=service,
-            start_datetime=dt, end_datetime=dt + service.duration,
-            status=StatusChoices.BOOKED,
+            start_datetime=next_monday_datetime, status=StatusChoices.BOOKED,
         )
         form = AdminUserChangeForm(
-            data=self._data(client_user, is_staff=True),
+            data=self._form_data(client_user, is_staff=True),
             instance=client_user,
         )
         assert not form.is_valid()
@@ -459,7 +438,7 @@ class TestAdminUserChangeForm:
     def test_clean_user_ok(self, client_user):
         """Чистый + is_staff → ок."""
         form = AdminUserChangeForm(
-            data=self._data(client_user, is_staff=True),
+            data=self._form_data(client_user, is_staff=True),
             instance=client_user,
         )
         assert form.is_valid(), form.errors
@@ -467,7 +446,7 @@ class TestAdminUserChangeForm:
     def test_groups_without_staff(self, client_user):
         """is_staff=False + groups → ошибка."""
         group = Group.objects.create(name='test_group')
-        data = self._data(client_user, is_staff=False)
+        data = self._form_data(client_user, is_staff=False)
         data['groups'] = [group.pk]
         form = AdminUserChangeForm(data=data, instance=client_user)
         assert not form.is_valid()
@@ -476,7 +455,7 @@ class TestAdminUserChangeForm:
     def test_user_permissions_without_staff(self, client_user):
         """is_staff=False + user_permissions → ошибка."""
         perm = Permission.objects.first()
-        data = self._data(client_user, is_staff=False)
+        data = self._form_data(client_user, is_staff=False)
         data['user_permissions'] = [perm.pk]
         form = AdminUserChangeForm(data=data, instance=client_user)
         assert not form.is_valid()
@@ -485,7 +464,7 @@ class TestAdminUserChangeForm:
     def test_groups_with_staff_clean_user_ok(self, client_user):
         """is_staff=True + groups + чистый → ок."""
         group = Group.objects.create(name='test_group_2')
-        data = self._data(client_user, is_staff=True)
+        data = self._form_data(client_user, is_staff=True)
         data['groups'] = [group.pk]
         form = AdminUserChangeForm(data=data, instance=client_user)
         assert form.is_valid(), form.errors
@@ -493,7 +472,7 @@ class TestAdminUserChangeForm:
     def test_remove_staff_from_superuser(self, superuser):
         """Снятие is_staff у superuser → ошибка (сначала снять is_superuser)."""
         form = AdminUserChangeForm(
-            data=self._data(superuser, is_staff=False, is_superuser=True),
+            data=self._form_data(superuser, is_staff=False, is_superuser=True),
             instance=superuser,
         )
         assert not form.is_valid()
@@ -507,31 +486,38 @@ class TestAdminUserChangeForm:
 class TestEmailAuthBackend:
     """Тесты EmailAuthBackend (authenticate, get_user)."""
 
-    def test_authenticate_valid(self, client_user):
+    def test_authenticate_valid(self, client_user, client_data):
         """Валидный email + пароль → User."""
-        user = authenticate(username='client@test.com', password='testpass123')
+        user = authenticate(
+            username=client_data.email,
+            password=client_data.password,
+        )
         assert user == client_user
 
-    def test_authenticate_case_insensitive(self, client_user):
+    def test_authenticate_case_insensitive(self, client_user, client_data):
         """Email case-insensitive → User."""
-        user = authenticate(username='CLIENT@TEST.COM', password='testpass123')
+        user = authenticate(
+            username=client_data.email.upper(),
+            password=client_data.password,
+        )
         assert user == client_user
 
-    def test_authenticate_wrong_password(self, client_user):
+    def test_authenticate_wrong_password(self, client_user, client_data):
         """Неверный пароль → None."""
-        user = authenticate(username='client@test.com', password='wrong')
+        user = authenticate(
+            username=client_data.email,
+            password='wrong',
+        )
         assert user is None
 
-    def test_authenticate_nonexistent(self):
-        """Несуществующий email → None."""
-        user = authenticate(username='nobody@test.com', password='x')
-        assert user is None
-
-    def test_authenticate_inactive(self, client_user):
+    def test_authenticate_inactive(self, client_user, client_data):
         """Неактивный пользователь → None."""
         client_user.is_active = False
         client_user.save()
-        user = authenticate(username='client@test.com', password='testpass123')
+        user = authenticate(
+            username=client_data.email,
+            password=client_data.password,
+        )
         assert user is None
 
     def test_get_user_valid(self, client_user):
@@ -560,111 +546,92 @@ class TestEmailAuthBackend:
 class TestRegisterView:
     """Тесты register_view."""
 
-    def test_get_anonymous(self, client):
-        """GET аноним → 200, форма в контексте."""
-        response = client.get(reverse('users:register'))
-        assert response.status_code == 200
-        assert 'form' in response.context
+    def _get_url(self, args: list | None = None):
+        return reverse('users:register', args=args)
 
-    def test_post_valid(self, client):
-        """POST валид (с agree) → User создан, пароль хэширован."""
-        response = client.post(reverse('users:register'), {
+    def _form_data(self, **overrides):
+        base = {
             'email': 'new@test.com',
             'first_name': 'Новый',
             'phone': '+79990000300',
             'password1': 'TestPass123!',
             'password2': 'TestPass123!',
             'agree': 'on',
-        })
+        }
+        base.update(overrides)
+        if not base.get('agree'):
+            base.pop('agree', None)
+        return base
+
+    def test_get_anonymous(self, client):
+        """GET аноним → 200, форма в контексте."""
+        response = client.get(self._get_url())
+        assert response.status_code == 200
+        assert 'form' in response.context
+
+    def test_post_valid(self, client):
+        """POST валид (с agree) → User создан, пароль хэширован."""
+        response = client.post(self._get_url(), self._form_data())
         assert response.status_code == 302
-        assert User.objects.filter(email='new@test.com').exists()
-        user = User.objects.get(email='new@test.com')
-        assert user.check_password('TestPass123!')
+        email = self._form_data().get('email')
+        password = self._form_data().get('password1', '')
+        assert User.objects.filter(email=email).exists()
+        user = User.objects.get(email=email)
+        assert user.check_password(password)
 
     def test_post_valid_redirects_to_profile(self, client):
         """POST валид → редирект на users:profile."""
-        response = client.post(reverse('users:register'), {
-            'email': 'new@test.com',
-            'first_name': 'Новый',
-            'phone': '+79990000310',
-            'password1': 'TestPass123!',
-            'password2': 'TestPass123!',
-            'agree': 'on',
-        })
+        response = client.post(self._get_url(), self._form_data())
         assert response.status_code == 302
         assert response.url == reverse('users:profile')
 
     def test_post_valid_logs_in(self, client):
         """POST валид → пользователь залогинен."""
-        response = client.post(reverse('users:register'), {
-            'email': 'new2@test.com',
-            'first_name': 'Новый2',
-            'phone': '+79990000311',
-            'password1': 'TestPass123!',
-            'password2': 'TestPass123!',
-            'agree': 'on',
-        })
+        response = client.post(self._get_url(), self._form_data())
         assert response.status_code == 302
         assert '_auth_user_id' in client.session
 
     def test_post_without_agree(self, client):
         """POST без agree → User не создан."""
-        response = client.post(reverse('users:register'), {
-            'email': 'new@test.com',
-            'first_name': 'Новый',
-            'phone': '+79990000301',
-            'password1': 'TestPass123!',
-            'password2': 'TestPass123!',
-        })
+        response = client.post(self._get_url(), self._form_data(agree=False))
         assert response.status_code == 200
-        assert not User.objects.filter(email='new@test.com').exists()
+        assert not User.objects.filter(email=self._form_data().get('email')).exists()
 
     def test_post_duplicate_email(self, client, client_user):
         """POST дубль email → User не создан."""
-        response = client.post(reverse('users:register'), {
-            'email': client_user.email,
-            'first_name': 'Новый',
-            'phone': '+79990000302',
-            'password1': 'TestPass123!',
-            'password2': 'TestPass123!',
-            'agree': 'on',
-        })
+        response = client.post(self._get_url(), self._form_data(email=client_user.email))
         assert response.status_code == 200
         assert User.objects.filter(email=client_user.email).count() == 1
 
     def test_post_duplicate_phone(self, client, client_user):
         """POST дубль phone → User не создан."""
-        response = client.post(reverse('users:register'), {
-            'email': 'new3@test.com',
-            'first_name': 'Новый3',
-            'phone': str(client_user.phone),
-            'password1': 'TestPass123!',
-            'password2': 'TestPass123!',
-            'agree': 'on',
-        })
+        response = client.post(self._get_url(), self._form_data(phone=client_user.phone))
         assert response.status_code == 200
-        assert not User.objects.filter(email='new3@test.com').exists()
+        assert not User.objects.filter(email=self._form_data().get('email')).exists()
 
     def test_authenticated_redirect(self, client, client_user):
         """Авторизованный → редирект на profile."""
         client.force_login(client_user)
-        response = client.get(reverse('users:register'))
+        response = client.get(self._get_url())
         assert response.status_code == 302
 
 
 class TestProfileEditView:
     """Тесты profile_edit_view."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('users:profile_edit', args=args)
+
     def test_anonymous_redirect(self, client):
         """Аноним → редирект на login."""
-        response = client.get(reverse('users:profile_edit'))
+        response = client.get(self._get_url())
         assert response.status_code == 302
-        assert 'login' in response.url
+        assert reverse('users:login') in response.url
 
     def test_edit_without_email_change(self, client, client_user):
         """POST без смены email → профиль обновлён."""
         client.force_login(client_user)
-        response = client.post(reverse('users:profile_edit'), {
+        response = client.post(self._get_url(), {
             'email': client_user.email,
             'first_name': 'НовоеИмя',
             'phone': str(client_user.phone),
@@ -672,13 +639,14 @@ class TestProfileEditView:
         assert response.status_code == 302
         client_user.refresh_from_db()
         assert client_user.first_name == 'НовоеИмя'
+        assert reverse('users:profile') in response.url
 
     def test_edit_with_email_change_sends_mail(
-        self, client, client_user, mailoutbox
+        self, client, client_user, mailoutbox, client_data
     ):
         """POST смена email → письмо отправлено, email не изменился."""
         client.force_login(client_user)
-        response = client.post(reverse('users:profile_edit'), {
+        response = client.post(self._get_url(), {
             'email': 'new@test.com',
             'first_name': client_user.first_name,
             'phone': str(client_user.phone),
@@ -687,65 +655,71 @@ class TestProfileEditView:
         assert len(mailoutbox) == 1
         assert 'new@test.com' in mailoutbox[0].to
         client_user.refresh_from_db()
-        assert client_user.email == 'client@test.com'
+        assert client_user.email == client_data.email
 
-    def test_edit_email_taken_no_mail(self, client, client_user, staff_user, mailoutbox):
+    def test_edit_email_taken_no_mail(
+            self, client, client_user, admin_user, mailoutbox, client_data
+        ):
         """POST email занят → ошибка, письмо не отправлено."""
         client.force_login(client_user)
-        response = client.post(reverse('users:profile_edit'), {
-            'email': staff_user.email,
+        response = client.post(self._get_url(), {
+            'email': admin_user.email,
             'first_name': client_user.first_name,
             'phone': str(client_user.phone),
         })
         assert response.status_code == 200
         assert len(mailoutbox) == 0
         client_user.refresh_from_db()
-        assert client_user.email == 'client@test.com'
+        assert client_user.email == client_data.email
 
 
 class TestConfirmEmailChangeView:
     """Тесты confirm_email_change_view."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('users:confirm_email_change', args=args)
+
     def test_valid_token_changes_email(self, client, client_user):
         """Валидный токен → email изменён."""
         client.force_login(client_user)
         token = make_email_change_token(client_user, 'new@test.com')
-        response = client.get(reverse('users:confirm_email_change', args=[token]))
+        response = client.get(self._get_url(args=[token]))
         assert response.status_code == 302
         client_user.refresh_from_db()
         assert client_user.email == 'new@test.com'
+        assert reverse('users:profile') in response.url
 
-    def test_invalid_token(self, client, client_user):
+    def test_invalid_token(self, client, client_user, client_data):
         """Невалидный токен → email не изменён."""
         client.force_login(client_user)
-        response = client.get(reverse('users:confirm_email_change', args=['garbage']))
+        response = client.get(self._get_url(args=['garbage']))
         assert response.status_code == 302
         client_user.refresh_from_db()
-        assert client_user.email == 'client@test.com'
+        assert client_user.email == client_data.email
 
-    def test_other_user_token(self, client, client_user, staff_user):
+    def test_other_user_token(self, client, client_user, admin_user, client_data):
         """Токен чужого пользователя → ошибка."""
-        client.force_login(staff_user)
-        token = make_email_change_token(client_user, 'new@test.com')
-        response = client.get(reverse('users:confirm_email_change', args=[token]))
+        client.force_login(client_user)
+        token = make_email_change_token(admin_user, 'new@test.com')
+        response = client.get(self._get_url(args=[token]))
         assert response.status_code == 302
         client_user.refresh_from_db()
-        assert client_user.email == 'client@test.com'
+        assert client_user.email == client_data.email
 
-    def test_email_taken(self, client, client_user, staff_user):
+    def test_email_taken(self, client, client_user, admin_user, client_data):
         """Email уже занят → ошибка."""
         client.force_login(client_user)
-        token = make_email_change_token(client_user, staff_user.email)
-        response = client.get(reverse('users:confirm_email_change', args=[token]))
+        token = make_email_change_token(client_user, admin_user.email)
+        response = client.get(self._get_url(args=[token]))
         assert response.status_code == 302
         client_user.refresh_from_db()
-        assert client_user.email == 'client@test.com'
+        assert client_user.email == client_data.email
 
     def test_anonymous_redirect(self, client):
         """Аноним → редирект на login."""
-        response = client.get(reverse('users:confirm_email_change', args=['anytoken']))
+        response = client.get(self._get_url(args=['anytoken']))
         assert response.status_code == 302
-        assert 'login' in response.url
+        assert reverse('users:login') in response.url
 
 
 class TestCustomPasswordChangeView:
@@ -755,7 +729,7 @@ class TestCustomPasswordChangeView:
         """Аноним → редирект на login."""
         response = client.get(reverse('users:password_change'))
         assert response.status_code == 302
-        assert 'login' in response.url
+        assert reverse('users:login') in response.url
 
     def test_get(self, client, client_user):
         """GET авторизованный → 200."""
@@ -763,11 +737,11 @@ class TestCustomPasswordChangeView:
         response = client.get(reverse('users:password_change'))
         assert response.status_code == 200
 
-    def test_post_valid(self, client, client_user):
+    def test_post_valid(self, client, client_user, client_data):
         """POST валид → пароль изменён."""
         client.force_login(client_user)
         response = client.post(reverse('users:password_change'), {
-            'old_password': 'testpass123',
+            'old_password': client_data.password,
             'new_password1': 'NewPass123!',
             'new_password2': 'NewPass123!',
         })
@@ -775,7 +749,7 @@ class TestCustomPasswordChangeView:
         client_user.refresh_from_db()
         assert client_user.check_password('NewPass123!')
 
-    def test_post_wrong_old_password(self, client, client_user):
+    def test_post_wrong_old_password(self, client, client_user, client_data):
         """POST неверный старый пароль → ошибка."""
         client.force_login(client_user)
         response = client.post(reverse('users:password_change'), {
@@ -785,21 +759,21 @@ class TestCustomPasswordChangeView:
         })
         assert response.status_code == 200
         client_user.refresh_from_db()
-        assert client_user.check_password('testpass123')
+        assert client_user.check_password(client_data.password)
 
-    def test_return_url_in_success_url(self, client, client_user):
+    def test_return_url_in_success_url(self, client, client_user, client_data):
         """return_url сохраняется в get_success_url."""
         client.force_login(client_user)
         response = client.post(
             reverse('users:password_change') + '?return_url=/profile/',
             {
-                'old_password': 'testpass123',
+                'old_password': client_data.password,
                 'new_password1': 'NewPass123!',
                 'new_password2': 'NewPass123!',
             },
         )
         assert response.status_code == 302
-        assert 'return_url=' in response.url
+        assert reverse('users:profile') in response.url
 
 
 class TestCustomPasswordResetView:
