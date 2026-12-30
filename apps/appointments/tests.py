@@ -4,20 +4,22 @@ from datetime import datetime, time, timedelta
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.http import QueryDict
+from django.http import QueryDict, Http404
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.appointments.models import Appointment
+from apps.appointments.forms import GuestBookingForm
 from apps.appointments.services import (
     create_appointment,
     check_appointment_limit,
     get_params_for_book,
     validate_params_for_book,
+    prepare_booking_context,
     set_start_datetime,
 )
-from apps.appointments.forms import GuestBookingForm
+from apps.appointments.views import ratelimited
 from apps.core.choices import StatusChoices
 from apps.masters.models import ScheduleException
 from apps.services.models import Service
@@ -671,18 +673,21 @@ class TestMasterScheduleView:
 class TestGuestBookView:
     """Тесты guest_book_view."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('appointments:guest_book', args=args)
+
     def test_get(self, client, master, service, next_monday):
         """GET → 200, форма."""
         response = client.get(
-            reverse('appointments:guest_book', args=[master.pk]),
-            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'}
+            self._get_url(args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
         )
         assert response.status_code == 200
 
     def test_post_success(self, client, master, guest_data, master_schedule, service, next_monday):
         """POST → гостевая запись создана."""
         response = client.post(
-            reverse('appointments:guest_book', args=[master.pk]),
+            self._get_url(args=[master.pk]),
             {
                 'service_id': service.pk,
                 'date': next_monday.isoformat(),
@@ -693,6 +698,33 @@ class TestGuestBookView:
         )
         assert response.status_code == 302
         assert Appointment.objects.filter(guest_phone=guest_data.phone).count() == 1
+
+    def test_client_denied(self, client, client_user, master, service, next_monday):
+        """Клиент (авторизован) → 403."""
+        client.force_login(client_user)
+        response = client.get(
+            self._get_url(args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
+        )
+        assert response.status_code == 403
+
+    def test_master_denied(self, client, master, service, next_monday):
+        """Мастер → 403."""
+        client.force_login(master.user)
+        response = client.get(
+            self._get_url(args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
+        )
+        assert response.status_code == 403
+
+    def test_staff_denied(self, client, admin_user, master, service, next_monday):
+        """Staff → 403."""
+        client.force_login(admin_user)
+        response = client.get(
+            self._get_url(args=[master.pk]),
+            {'service_id': service.pk, 'date': next_monday.isoformat(), 'time': '10:00'},
+        )
+        assert response.status_code == 403
 
 
 # ============================================================
@@ -1054,3 +1086,194 @@ class TestAppointmentValidationTimeAvailability:
         errors = {}
         appointment._validate_master_time_availability(errors, Appointment)
         assert 'start_datetime' not in errors
+
+
+# ============================================================
+# 8. services.py — prepare_booking_context
+# ============================================================
+
+class TestPrepareBookingContext:
+    """Тесты prepare_booking_context."""
+
+    def _post(self, rf, master_id, data):
+        return rf.post(f'/appointments/guest/book/{master_id}/', data)
+
+    def _get(self, rf, master_id, params):
+        return rf.get(f'/appointments/guest/book/{master_id}/', params)
+
+    def test_post_valid(self, rf, master, master_schedule, service, next_monday):
+        """POST валид → ([], data, redirect_url)."""
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert errors == []
+        assert data['master'] == master
+        assert data['service'] == service
+        assert data['date'] == next_monday.isoformat()
+        assert data['time'] == '10:00'
+        assert data['start_datetime'] == _dt(next_monday, 10, 0)
+        assert redirect_url
+
+    def test_get_valid(self, rf, master, master_schedule, service, next_monday):
+        """GET валид → ([], data, redirect_url)."""
+        request = self._get(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert errors == []
+        assert data['master'] == master
+        assert data['service'] == service
+
+    def test_missing_service_id(self, rf, master, next_monday):
+        """Нет service_id → ошибка, data={}."""
+        request = self._post(rf, master.pk, {
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert len(errors) > 0
+        assert data == {}
+        assert redirect_url
+
+    def test_missing_date_time(self, rf, master, service):
+        """Нет date/time → ошибка."""
+        request = self._post(rf, master.pk, {'service_id': service.pk})
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert len(errors) > 0
+        assert data == {}
+
+    def test_invalid_service_id(self, rf, master, next_monday):
+        """service_id не число → ошибка."""
+        request = self._post(rf, master.pk, {
+            'service_id': 'abc',
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert len(errors) > 0
+        assert data == {}
+
+    def test_invalid_date_format(self, rf, master, service):
+        """Невалидный формат даты → ошибка."""
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': 'invalid',
+            'time': '10:00',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert any('формат' in error.lower() for error in errors)
+        assert data == {}
+
+    def test_invalid_time_format(self, rf, master, service, next_monday):
+        """Невалидный формат времени → ошибка."""
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': 'invalid',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert any('формат' in error.lower() for error in errors)
+        assert data == {}
+
+    def test_past_time(self, rf, master, master_schedule, service):
+        """Прошедшее время → ошибка."""
+        past_date = (timezone.localdate() - timedelta(days=1)).isoformat()
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': past_date,
+            'time': '10:00',
+        })
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert any('прошедшее' in error.lower() for error in errors)
+        assert data == {}
+
+    def test_master_not_found(self, rf, service, next_monday):
+        """Несуществующий мастер → 404."""
+        request = self._post(rf, 999999, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        with pytest.raises(Http404):
+            prepare_booking_context(request, 999999)
+
+    def test_master_inactive(self, rf, master, master_schedule, service, next_monday):
+        """Неактивный мастер → 404."""
+        master.is_active = False
+        master.save()
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        with pytest.raises(Http404):
+            prepare_booking_context(request, master.pk)
+
+    def test_service_not_provided_by_master(self, rf, master, master_schedule, category, next_monday):
+        """Услуга не у мастера → 404."""
+        other = Service.objects.create(
+            name='Другая', price=500, duration=timedelta(minutes=30),
+            is_active=True, category=category,
+        )
+        request = self._post(rf, master.pk, {
+            'service_id': other.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        with pytest.raises(Http404):
+            prepare_booking_context(request, master.pk)
+
+    def test_service_inactive(self, rf, master, master_schedule, service_inactive, next_monday):
+        """Неактивная услуга → 404."""
+        request = self._post(rf, master.pk, {
+            'service_id': service_inactive.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        with pytest.raises(Http404):
+            prepare_booking_context(request, master.pk)
+
+    def test_redirect_url_contains_params(self, rf, master, service, next_monday):
+        """redirect_url содержит service_id и date (если есть)."""
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        _, _, redirect_url = prepare_booking_context(request, master.pk)
+        assert f'service_id={service.pk}' in redirect_url
+        assert f'date={next_monday.isoformat()}' in redirect_url
+
+    def test_redirect_url_default_viewname(self, rf, master, service, next_monday):
+        """redirect_url → masters:master_detail (default)."""
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        _, _, redirect_url = prepare_booking_context(request, master.pk)
+        assert reverse('masters:master_detail', args=[master.pk]) in redirect_url
+
+    def test_redirect_url_custom_viewname(self, rf, master, service, next_monday):
+        """redirect_url → кастомный viewname."""
+        request = self._post(rf, master.pk, {
+            'service_id': service.pk,
+            'date': next_monday.isoformat(),
+            'time': '10:00',
+        })
+        _, _, redirect_url = prepare_booking_context(
+            request, master.pk, viewname='admin_panel:guest_book'
+        )
+        assert reverse('admin_panel:guest_book', args=[master.pk]) in redirect_url
+
+    def test_post_empty_params(self, rf, master):
+        """POST без параметров → ошибка (source=POST)."""
+        request = self._post(rf, master.pk, {})
+        errors, data, redirect_url = prepare_booking_context(request, master.pk)
+        assert len(errors) > 0
+        assert data == {}
