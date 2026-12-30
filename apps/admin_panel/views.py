@@ -1,4 +1,6 @@
 import json
+
+from datetime import datetime
 from django.apps import apps
 from django.db import DatabaseError, IntegrityError
 from django.db.models import ProtectedError, Q
@@ -9,7 +11,7 @@ from django.shortcuts import redirect, render, get_object_or_404
 from django.views.decorators.http import require_POST
 from django.urls import reverse
 from django.utils import timezone
-from datetime import datetime
+
 from apps.appointments.services import prepare_booking_context, create_appointment
 from apps.appointments.forms import GuestBookingForm
 from apps.core.choices import StatusChoices, WeekdaysChoices
