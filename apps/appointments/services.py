@@ -1,10 +1,11 @@
+from datetime import datetime
 from django.apps import apps
 from django.conf import settings
 from django.db import transaction, DatabaseError, IntegrityError
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from datetime import datetime
+
 from apps.core.choices import StatusChoices
 from apps.core.services import get_available_slots
 from apps.core.utils import get_url_with_params

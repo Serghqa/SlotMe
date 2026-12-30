@@ -8,6 +8,7 @@ from django.urls import reverse
 from apps.services.models import Service, Category
 from apps.services.utils import get_available_services, filter_by_category_slug
 
+
 pytestmark = pytest.mark.django_db
 
 

@@ -21,6 +21,7 @@ from apps.users.utils import (
 )
 from apps.users.backend import EmailAuthBackend
 
+
 User = get_user_model()
 pytestmark = pytest.mark.django_db
 
@@ -725,22 +726,25 @@ class TestConfirmEmailChangeView:
 class TestCustomPasswordChangeView:
     """Тесты CustomPasswordChangeView."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('users:password_change', args=args)
+
     def test_anonymous_redirect(self, client):
         """Аноним → редирект на login."""
-        response = client.get(reverse('users:password_change'))
+        response = client.get(self._get_url())
         assert response.status_code == 302
         assert reverse('users:login') in response.url
 
     def test_get(self, client, client_user):
         """GET авторизованный → 200."""
         client.force_login(client_user)
-        response = client.get(reverse('users:password_change'))
+        response = client.get(self._get_url())
         assert response.status_code == 200
 
     def test_post_valid(self, client, client_user, client_data):
         """POST валид → пароль изменён."""
         client.force_login(client_user)
-        response = client.post(reverse('users:password_change'), {
+        response = client.post(self._get_url(), {
             'old_password': client_data.password,
             'new_password1': 'NewPass123!',
             'new_password2': 'NewPass123!',
@@ -752,7 +756,7 @@ class TestCustomPasswordChangeView:
     def test_post_wrong_old_password(self, client, client_user, client_data):
         """POST неверный старый пароль → ошибка."""
         client.force_login(client_user)
-        response = client.post(reverse('users:password_change'), {
+        response = client.post(self._get_url(), {
             'old_password': 'wrong',
             'new_password1': 'NewPass123!',
             'new_password2': 'NewPass123!',
@@ -765,13 +769,12 @@ class TestCustomPasswordChangeView:
         """return_url сохраняется в get_success_url."""
         client.force_login(client_user)
         response = client.post(
-            reverse('users:password_change') + '?return_url=/profile/',
-            {
+            self._get_url(), {
+                'return_url': '/profile/',
                 'old_password': client_data.password,
                 'new_password1': 'NewPass123!',
                 'new_password2': 'NewPass123!',
-            },
-        )
+            })
         assert response.status_code == 302
         assert reverse('users:profile') in response.url
 
@@ -779,26 +782,29 @@ class TestCustomPasswordChangeView:
 class TestCustomPasswordResetView:
     """Тесты CustomPasswordResetView."""
 
+    def _get_url(self, args: list | None = None):
+        return reverse('users:password_reset', args=args)
+
     def test_get(self, client):
         """GET аноним → 200."""
-        response = client.get(reverse('users:password_reset'))
+        response = client.get(self._get_url())
         assert response.status_code == 200
 
     def test_post_valid_email_sends_mail(self, client, client_user, mailoutbox):
         """POST валидный email → письмо отправлено."""
-        response = client.post(reverse('users:password_reset'), {'email': client_user.email})
+        response = client.post(self._get_url(), {'email': client_user.email})
         assert response.status_code == 302
         assert len(mailoutbox) == 1
         assert client_user.email in mailoutbox[0].to
 
     def test_post_nonexistent_email_no_mail(self, client, mailoutbox):
         """POST несуществующий email → письмо не отправлено."""
-        response = client.post(reverse('users:password_reset'), {'email': 'nobody@test.com'})
+        response = client.post(self._get_url(), {'email': 'nobody@test.com'})
         assert response.status_code == 302
         assert len(mailoutbox) == 0
 
     def test_return_url_in_context(self, client):
         """return_url передаётся в контекст."""
-        response = client.get(reverse('users:password_reset') + '?return_url=/login/')
+        response = client.get(self._get_url(), {'return_url': '/login/'})
         assert response.status_code == 200
         assert response.context['return_url'] == '/login/'

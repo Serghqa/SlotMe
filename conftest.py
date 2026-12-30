@@ -27,6 +27,17 @@ class UserData:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class GuestData:
+    """Класс данных Гостя."""
+    name: str
+    phone: str
+
+    def as_dict(self) -> dict:
+        """Словарь для создания записи Гостя."""
+        return asdict(self)
+
+
 @pytest.fixture
 def client_data() -> UserData:
     """Возвращает валидные данные для создания клиента."""
@@ -35,6 +46,15 @@ def client_data() -> UserData:
         first_name='Client',
         phone='+79990000000',
         password='client12345',
+    )
+
+
+@pytest.fixture
+def guest_data() -> GuestData:
+    """Возвращает валидные данные для создания Гостя."""
+    return GuestData(
+        name='Гость',
+        phone='+79990000010',
     )
 
 

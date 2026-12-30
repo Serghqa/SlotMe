@@ -1,6 +1,7 @@
 from django.apps import apps
 from django.contrib import admin
 from django.contrib.admin import RelatedOnlyFieldListFilter
+
 from apps.core.choices import StatusChoices
 from .models import Appointment
 

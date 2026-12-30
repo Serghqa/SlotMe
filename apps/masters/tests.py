@@ -17,6 +17,7 @@ from apps.masters.utils import (
     get_working_dates,
 )
 
+
 User = get_user_model()
 pytestmark = pytest.mark.django_db
 

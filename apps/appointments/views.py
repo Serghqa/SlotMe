@@ -1,18 +1,20 @@
 import json
+
+from datetime import datetime, timedelta
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django_ratelimit.decorators import ratelimit
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from django_ratelimit.decorators import ratelimit
-from datetime import datetime, timedelta
+
 from apps.core.decorators import master_required, guest_only
-from apps.core.utils import get_paginated_page, get_next_url, get_return_url_and_label
 from apps.core.choices import StatusChoices
+from apps.core.utils import get_paginated_page, get_next_url, get_return_url_and_label
 from apps.masters.utils import get_working_dates
 from .forms import GuestBookingForm
 from .models import Appointment
@@ -21,7 +23,6 @@ from .services import create_appointment, prepare_booking_context
 
 Master = apps.get_model('masters', 'Master')
 ScheduleException = apps.get_model('masters', 'ScheduleException')
-
 
 
 @login_required

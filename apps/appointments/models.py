@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.conf import settings
 from django.utils import timezone
 from phonenumber_field.modelfields import PhoneNumberField
+
 from apps.core.choices import StatusChoices
 from .utils import AppointmentValidationMixin
 

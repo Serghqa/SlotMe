@@ -1,6 +1,7 @@
 from django.apps import apps
 from django.utils import timezone
 from django.core.exceptions import ValidationError
+
 from apps.core.choices import StatusChoices, WeekdaysChoices
 from apps.core.utils import add_error
 
